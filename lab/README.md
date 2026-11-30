@@ -1,18 +1,22 @@
-# Sentinel Lab — local training only
+# Sentinel Lab — Phase 2.3
 
-Phase 2.2 uses PostgreSQL 17, SQLAlchemy 2 and Alembic. Keep the API and database bound to loopback only. Demo tokens are public synthetic fixtures, not real authentication. Never add real information.
+Local training only. Do not expose externally or use real personal data.
 
-From repository root with the virtual environment active:
+From repository root, with the Phase 2.2 database and virtual environment:
 
-1. `python -m pip install -r lab/requirements.txt`
-2. Generate a local password in `.env` (if it exists, preserve it and add LAB_DB_PASSWORD manually if missing). `.env` must be ignored by Git.
-3. `docker compose -f compose.lab.yaml up -d --wait`
-4. `python -m alembic -c alembic-lab.ini upgrade head`
-5. `python -m lab.seed`
-6. `python -m pytest -q` (isolated SQLite schema and API tests)
-7. `SENTINEL_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py` (read-only verification of the pre-seeded PostgreSQL lab)
-8. `python -m uvicorn lab.main:app --host 127.0.0.1 --port 8000`
+```bash
+python -m pip install -r lab/requirements.txt
+python -m lab.configure_auth
+docker compose -f compose.lab.yaml up -d --wait
+python -m alembic -c alembic-lab.ini upgrade head
+python -m lab.seed
+python -m pytest -q
+SENTINEL_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py
+python -m uvicorn lab.main:app --host 127.0.0.1 --port 8000
+```
 
-`/health` is a liveness check only. The existing demo API paths and tokens are unchanged. `docker compose -f compose.lab.yaml down` stops and removes containers but retains the named volume. Do not add `-v` unless intentionally deleting the lab database. Changing the .env password does not rotate an already initialized database password.
+Swagger UI: http://127.0.0.1:8000/docs. POST /auth/login accepts JSON username and password; copy the access_token into Authorize (without the Bearer prefix). Passwords are generated and stored in the local ignored `.env` file. Do not paste secrets or JWTs into screenshots, logs or chat. Alice and Bob are administrators of separate tenants; Charlie is an employee of Alice's tenant. GET /admin/users lists only the administrator's tenant. Old demo tokens no longer work.
 
-The local database owner is used for migrations and runtime in this teaching step. Separate least-privilege runtime and migration roles are future hardening work. PostgreSQL row-level security is not yet implemented. SQLAlchemy queries scope projects by tenant and use bound parameters. Package versions and container tags remain provisional until CI locking.
+The migration adds username, password_hash and role fields; existing users remain unable to log in until configured. Seeding restores the three synthetic identities and their roles; reruns preserve password hashes when the configured password is unchanged. Do not use the seed script on a real database.
+
+Tests default to isolated SQLite, including upgrade from the previous schema. The opt-in PostgreSQL suite reads the seeded local database; migration and config tests use temporary files. JWTs expire after 15 minutes; role and tenant are loaded from the DB on each request. JWT signing uses a dedicated random 256-bit HMAC key. Passwords use Argon2id; login errors do not distinguish missing users and wrong passwords. No refresh tokens, MFA, rate limiting, revocation list, TLS or production identity provider yet. The local lab is not production authentication. The dependency versions are ranges, not lockfiles.

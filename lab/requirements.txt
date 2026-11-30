@@ -5,3 +5,5 @@ SQLAlchemy>=2.0.40,<2.1
 psycopg[binary]>=3.2.10,<4
 alembic>=1.14,<2
 python-dotenv>=1.0,<2
+PyJWT>=2.13,<3
+argon2-cffi>=25.1,<26
