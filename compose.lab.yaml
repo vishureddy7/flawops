@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: sentinel_lab
+      POSTGRES_USER: sentinel_lab
+      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:?Generate .env first}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - lab_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel_lab -d sentinel_lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  lab_data:

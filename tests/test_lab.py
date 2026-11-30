@@ -1,9 +1,66 @@
+import os
+from pathlib import Path
+
 import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, event, inspect, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+from lab.db import get_engine, get_session
+from lab.models import ProjectRow
+from lab.seed import seed
 from fastapi.testclient import TestClient
 
 from lab.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def database():
+    postgres = os.getenv("SENTINEL_TEST_POSTGRES") == "1"
+    if postgres:
+        engine = get_engine()  # Only read pre-seeded local PostgreSQL fixtures.
+    else:
+        engine = create_engine("sqlite://", poolclass=StaticPool,
+                               connect_args={"check_same_thread": False})
+
+        @event.listens_for(engine, "connect")
+        def foreign_keys(connection, record):
+            connection.execute("PRAGMA foreign_keys=ON")
+
+        cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic-lab.ini"))
+        with engine.begin() as conn:
+            cfg.attributes["connection"] = conn
+            command.upgrade(cfg, "head")
+        with Session(engine) as session:
+            seed(session)
+
+    def override():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override
+    try:
+        yield engine
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+        engine.dispose()
+
+
+def test_schema(database):
+    assert {"tenants", "users", "projects", "alembic_version"} <= set(inspect(database).get_table_names())
+
+
+def test_seeded_projects(database):
+    with Session(database) as session:
+        rows = session.scalars(select(ProjectRow).order_by(ProjectRow.id)).all()
+        assert [(r.id, r.tenant_id) for r in rows] == [(101, "company-a"), (201, "company-b")]
+
+
+def test_invalid_project_id():
+    assert client.get("/projects/not-an-integer", headers=auth("alice-demo")).status_code == 422
 
 
 def auth(token):
