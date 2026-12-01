@@ -62,7 +62,7 @@ def database():
 
 
 def test_schema(database):
-    assert {"tenants", "users", "projects", "alembic_version"} <= set(inspect(database).get_table_names())
+    assert {"tenants", "users", "projects", "documents", "alembic_version"} <= set(inspect(database).get_table_names())
 
 
 def test_seeded_projects(database):
@@ -348,3 +348,106 @@ def test_write_tests_leave_fixtures_intact(database):
         rows = session.scalars(select(ProjectRow).order_by(ProjectRow.id)).all()
         assert [(r.id,r.name,r.tenant_id) for r in rows] == [
             (101,'Website Redesign','company-a'),(201,'Customer Portal','company-b')]
+
+
+DOC = {'title': 'Internal notes', 'content': 'Synthetic confidential content'}
+
+
+def create_doc(client, project=101, actor='alice'):
+    response = client.post(f'/projects/{project}/documents', headers=auth(actor), json=DOC)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_document_crud(writable):
+    doc = create_doc(writable)
+    base = '/projects/101/documents'
+    path = f"{base}/{doc['id']}"
+    assert set(doc) == {'id', 'project_id', 'title', 'content'}
+    assert doc['project_id'] == 101
+    assert writable.get(path, headers=auth('charlie')).json() == doc
+    listing = writable.get(base, headers=auth('charlie')).json()
+    assert {'id': doc['id'], 'project_id': 101, 'title': DOC['title']} in listing
+    assert all('content' not in item for item in listing)
+    new = {'title': 'Edited', 'content': 'Updated content'}
+    response = writable.patch(path, headers=auth('alice'), json=new)
+    assert response.status_code == 200
+    assert writable.get(path, headers=auth('alice')).json() == {**doc, **new}
+    assert writable.delete(path, headers=auth('alice')).status_code == 204
+    assert writable.get(path, headers=auth('alice')).status_code == 404
+
+
+@pytest.mark.parametrize('method', ['GET', 'PATCH', 'DELETE'])
+@pytest.mark.parametrize('actor,owner,project,other', [('bob','alice',101,201), ('alice','bob',201,101)])
+def test_document_cross_tenant_and_parent(writable, method, actor, owner, project, other):
+    doc = create_doc(writable, project, owner)
+    path = f"/projects/{project}/documents/{doc['id']}"
+    body = DOC if method == 'PATCH' else None
+    for candidate in [path, f"/projects/{other}/documents/{doc['id']}"]:
+        response = writable.request(method, candidate, headers=auth(actor), json=body)
+        assert response.status_code == 404
+        assert response.json() == {'detail': 'Document not found'}
+    assert writable.get(path, headers=auth(owner)).json() == doc
+
+
+@pytest.mark.parametrize('method', ['GET', 'PATCH', 'DELETE'])
+def test_document_wrong_same_tenant_parent(writable, method):
+    doc = create_doc(writable)
+    project = writable.post('/projects', headers=auth('alice'), json={'name':'Other project'})
+    assert project.status_code == 201
+    path = f"/projects/{project.json()['id']}/documents/{doc['id']}"
+    assert writable.request(method, path, headers=auth('alice'), json=DOC if method == 'PATCH' else None).status_code == 404
+    assert writable.get(f"/projects/101/documents/{doc['id']}", headers=auth('alice')).json() == doc
+
+
+@pytest.mark.parametrize('method', ['POST','PATCH','DELETE'])
+def test_document_employee_cannot_write(writable, method):
+    doc = create_doc(writable)
+    path = '/projects/101/documents'
+    if method != 'POST':
+        path += f"/{doc['id']}"
+    assert writable.request(method, path, headers=auth('charlie'), json=DOC if method != 'DELETE' else None).status_code == 403
+    assert writable.get(f"/projects/101/documents/{doc['id']}", headers=auth('alice')).json() == doc
+
+
+@pytest.mark.parametrize('method,detail', [('GET',False),('POST',False),('GET',True),('PATCH',True),('DELETE',True)])
+def test_document_requires_auth(writable, method, detail):
+    path = '/projects/101/documents' + ('/1' if detail else '')
+    assert writable.request(method, path, json=DOC if method in ('POST','PATCH') else None).status_code == 401
+
+
+@pytest.mark.parametrize('method', ['GET','POST'])
+def test_document_parent_cross_tenant(writable, method):
+    response = writable.request(method, '/projects/201/documents', headers=auth('alice'), json=DOC if method == 'POST' else None)
+    assert response.status_code == 404
+    assert response.json() == {'detail':'Project not found'}
+
+
+@pytest.mark.parametrize('extra', [{'project_id':201}, {'tenant_id':'company-b'}, {'id':99}])
+@pytest.mark.parametrize('method', ['POST','PATCH'])
+def test_document_mass_assignment(writable, extra, method):
+    doc = create_doc(writable)
+    path = '/projects/101/documents' + (f"/{doc['id']}" if method == 'PATCH' else '')
+    assert writable.request(method, path, headers=auth('alice'), json={**DOC, **extra}).status_code == 422
+    assert writable.get(f"/projects/101/documents/{doc['id']}", headers=auth('alice')).json() == doc
+
+
+@pytest.mark.parametrize('body', [{'title':' ', 'content':'ok'}, {'title':'x'*151,'content':'ok'}, {'title':'ok','content':''}, {'title':'ok','content':'x'*10001}, {'title':'ok','content':'a\x00b'}, {'title':'ok','content':'a\nb'}])
+def test_document_validation(writable, body):
+    expected = 201 if body['content'] == 'a\nb' else 422
+    assert writable.post('/projects/101/documents', headers=auth('alice'), json=body).status_code == expected
+
+
+def test_document_parent_cascade(writable):
+    from lab.models import DocumentRow
+    project = writable.post('/projects', headers=auth('alice'), json={'name':'Disposable'}).json()
+    doc = create_doc(writable, project['id'])
+    assert writable.delete(f"/projects/{project['id']}", headers=auth('alice')).status_code == 204
+    # Verify actual database deletion, not just a hidden orphan.
+    with next_session() as session:
+        assert session.get(DocumentRow, doc['id']) is None
+
+
+def next_session():
+    from contextlib import contextmanager
+    return contextmanager(app.dependency_overrides[get_session])()

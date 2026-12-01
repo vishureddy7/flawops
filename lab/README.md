@@ -46,3 +46,30 @@ against a production database or while other clients are modifying fixtures.
 
 Limitations: no document management, project-level membership, audit logging,
 rate limiting or production hardening yet. The API remains localhost-only.
+
+## Phase 2.4.2 — Text document management
+
+Apply migration `0004` with `python -m alembic -c alembic-lab.ini upgrade head`.
+No dependency changes or reseeding required. Each document has a generated ID,
+project foreign key, title and plain-text content. Tenant ownership is derived
+from the parent project, not stored redundantly or accepted from the client.
+The existing project DELETE now cascades to its documents (permanent deletion).
+Never delete the seeded projects. Only use disposable synthetic records.
+
+- GET/POST `/projects/{project_id}/documents`: list metadata / create document.
+- GET/PATCH/DELETE `/projects/{project_id}/documents/{document_id}`: read/edit/delete.
+- Members read their tenant's documents; administrators write in their own tenant.
+- Wrong project or tenant: 404; employee writes: 403; anonymous: 401.
+- POST and PATCH require both `title` (1–150 trimmed characters) and `content`
+  (1–10,000 characters); reject NUL characters and extra fields. PATCH replaces
+  both editable fields, not a partial field merge. Lists omit document content.
+- Example body: `{"title":"Security notes","content":"Synthetic training data"}`.
+
+Run `python -m pytest -q` and `SENTINEL_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py`.
+The tests create disposable documents and roll back data changes. PostgreSQL
+identity sequence gaps remain normal. SQLite suite verified; PostgreSQL DDL
+compiled offline but live integration requires local verification.
+
+Plain text only: no binary uploads, path handling, document rendering, project
+membership, pagination, audit logging or production rate/body-size limits yet.
+Treat content as untrusted text in future UI code, never raw HTML. No new secrets.

@@ -16,9 +16,9 @@ from starlette.responses import JSONResponse
 import logging
 
 from lab.db import get_session
-from lab.models import ProjectRow, UserRow
+from lab.models import DocumentRow, ProjectRow, UserRow
 
-app = FastAPI(title="Sentinel Lab — Local training only", version="0.4.0")
+app = FastAPI(title="Sentinel Lab — Local training only", version="0.5.0")
 bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 DB = Annotated[Session, Depends(get_session)]
@@ -183,5 +183,93 @@ def delete_project(project_id: ProjectId, user: Admin, db: DB) -> Response:
                  .returning(ProjectRow.id))
     if db.scalar(statement) is None:
         raise HTTPException(404, "Project not found")
+    db.commit()
+    return Response(status_code=204)
+
+
+class DocumentWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150, pattern=r"^[^\x00]+$")]
+    content: Annotated[str, StringConstraints(min_length=1, max_length=10000, pattern=r"^[^\x00]+$")]
+
+
+class DocumentSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    title: str
+
+
+class Document(DocumentSummary):
+    content: str
+
+
+DocumentId = Annotated[int, Path(ge=1, le=2147483647)]
+Member = Annotated[User, Depends(current_user)]
+
+
+def owned_project(project_id: int, user: User):
+    return select(ProjectRow.id).where(
+        ProjectRow.id == project_id, ProjectRow.tenant_id == user.tenant_id
+    )
+
+
+def document_scope(project_id: int, user: User):
+    # Both the parent and the authenticated tenant must match.
+    return DocumentRow.project_id == owned_project(project_id, user).scalar_subquery()
+
+
+@app.get("/projects/{project_id}/documents")
+def list_documents(project_id: ProjectId, user: Member, db: DB) -> list[DocumentSummary]:
+    # Lock the parent for this transaction so it cannot disappear mid-request.
+    if db.scalar(owned_project(project_id, user).with_for_update(read=True)) is None:
+        raise HTTPException(404, "Project not found")
+    rows = db.scalars(select(DocumentRow).where(document_scope(project_id, user)).order_by(DocumentRow.id))
+    return [DocumentSummary.model_validate(row) for row in rows]
+
+
+@app.post("/projects/{project_id}/documents", status_code=201)
+def create_document(project_id: ProjectId, data: DocumentWrite, user: Admin, db: DB) -> Document:
+    if db.scalar(owned_project(project_id, user).with_for_update(read=True)) is None:
+        raise HTTPException(404, "Project not found")
+    row = DocumentRow(project_id=project_id, title=data.title, content=data.content)
+    db.add(row)
+    db.flush()
+    result = Document.model_validate(row)
+    db.commit()
+    return result
+
+
+@app.get("/projects/{project_id}/documents/{document_id}")
+def get_document(project_id: ProjectId, document_id: DocumentId, user: Member, db: DB) -> Document:
+    row = db.scalar(select(DocumentRow).where(
+        DocumentRow.id == document_id, document_scope(project_id, user)
+    ))
+    if row is None:
+        raise HTTPException(404, "Document not found")
+    return Document.model_validate(row)
+
+
+@app.patch("/projects/{project_id}/documents/{document_id}")
+def edit_document(project_id: ProjectId, document_id: DocumentId, data: DocumentWrite,
+                  user: Admin, db: DB) -> Document:
+    statement = (update(DocumentRow).where(
+        DocumentRow.id == document_id, document_scope(project_id, user)
+    ).values(title=data.title, content=data.content).returning(DocumentRow))
+    row = db.scalar(statement)
+    if row is None:
+        raise HTTPException(404, "Document not found")
+    result = Document.model_validate(row)
+    db.commit()
+    return result
+
+
+@app.delete("/projects/{project_id}/documents/{document_id}", status_code=204)
+def delete_document(project_id: ProjectId, document_id: DocumentId, user: Admin, db: DB) -> Response:
+    statement = delete(DocumentRow).where(
+        DocumentRow.id == document_id, document_scope(project_id, user)
+    ).returning(DocumentRow.id)
+    if db.scalar(statement) is None:
+        raise HTTPException(404, "Document not found")
     db.commit()
     return Response(status_code=204)
