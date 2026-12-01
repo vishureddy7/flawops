@@ -15,7 +15,7 @@ class TenantRow(Base):
 
 class UserRow(Base):
     __tablename__ = "users"
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
     username: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)

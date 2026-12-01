@@ -1,5 +1,5 @@
 """Local-only API with password authentication and tenant-scoped RBAC."""
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Response
 from fastapi.exceptions import RequestValidationError
@@ -9,16 +9,16 @@ import jwt
 import secrets
 from lab.auth import HASHER, LIFETIME, issue_token, token_user_id, verify_password
 from sqlalchemy import delete, select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 import logging
 
 from lab.db import get_session
-from lab.models import DocumentRow, ProjectRow, UserRow
+from lab.models import DocumentRow, ProjectRow, TenantRow, UserRow
 
-app = FastAPI(title="Sentinel Lab — Local training only", version="0.5.0")
+app = FastAPI(title="Sentinel Lab — Local training only", version="0.6.0")
 bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 DB = Annotated[Session, Depends(get_session)]
@@ -273,3 +273,79 @@ def delete_document(project_id: ProjectId, document_id: DocumentId, user: Admin,
         raise HTTPException(404, "Document not found")
     db.commit()
     return Response(status_code=204)
+
+
+# User administration: identity and tenant are always assigned server-side.
+Username = Annotated[str, StringConstraints(min_length=3, max_length=64,
+                                           pattern=r'^[a-z][a-z0-9_]*$')]
+
+
+class EmployeeCreate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    username: Username
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
+                                           max_length=100, pattern=r'^[^\x00]+$')]
+    password: SecretStr = Field(min_length=16, max_length=256)
+
+
+class RoleChange(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    role: Literal['admin', 'employee']
+
+
+def lock_user_administration(user: User, db: Session) -> None:
+    # Serialize user-management writes per tenant on PostgreSQL (READ COMMITTED).
+    # Recheck the caller's current role after waiting for the lock.
+    tenant = db.scalar(select(TenantRow.id).where(
+        TenantRow.id == user.tenant_id).with_for_update())
+    if tenant is None:
+        raise unauthorized()
+    actor = db.scalar(select(UserRow).where(
+        UserRow.username == user.username, UserRow.tenant_id == user.tenant_id
+    ).execution_options(populate_existing=True))
+    if actor is None or not actor.password_hash or actor.role != 'admin':
+        raise HTTPException(403, 'Administrator role required')
+
+
+@app.post('/admin/users', status_code=201)
+def create_employee(data: EmployeeCreate, user: Admin, db: DB) -> User:
+    encoded = HASHER.hash(data.password.get_secret_value())
+    lock_user_administration(user, db)
+    row = UserRow(name=data.name, username=data.username, password_hash=encoded,
+                  tenant_id=user.tenant_id, role='employee')
+    db.add(row)
+    try:
+        db.flush()
+        result = User.model_validate(row)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        # The global unique username constraint is authoritative, even if two
+        # different tenants create an account at the same time.
+        original = exc.orig
+        if (getattr(original, 'sqlstate', None) == '23505'
+                and getattr(getattr(original, 'diag', None), 'constraint_name', None) == 'ix_users_username') or (
+                getattr(original, 'sqlite_errorname', None) == 'SQLITE_CONSTRAINT_UNIQUE'
+                and 'users.username' in str(original)):
+            raise HTTPException(409, 'Username unavailable') from None
+        raise
+    return result
+
+
+@app.patch('/admin/users/{username}/role')
+def change_user_role(username: Annotated[str, Path(min_length=3, max_length=64, pattern=r'^[a-z][a-z0-9_]*$')],
+                     data: RoleChange, user: Admin, db: DB) -> User:
+    lock_user_administration(user, db)
+    if username == user.username:
+        raise HTTPException(403, 'Cannot change your own role')
+    statement = (update(UserRow).where(
+        UserRow.username == username,
+        UserRow.tenant_id == user.tenant_id,
+        UserRow.password_hash.is_not(None),
+    ).values(role=data.role).returning(UserRow))
+    row = db.scalar(statement)
+    if row is None:
+        raise HTTPException(404, 'User not found')
+    result = User.model_validate(row)
+    db.commit()
+    return result

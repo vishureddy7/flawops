@@ -73,3 +73,32 @@ compiled offline but live integration requires local verification.
 Plain text only: no binary uploads, path handling, document rendering, project
 membership, pagination, audit logging or production rate/body-size limits yet.
 Treat content as untrusted text in future UI code, never raw HTML. No new secrets.
+
+## Phase 2.4.3 — User and role administration
+
+Apply migration `0005` before running the API; this adds a PostgreSQL identity
+sequence to the users primary key, preserving existing IDs. No new dependencies,
+secrets or reseeding required. Do not reseed merely to apply the migration:
+seeding deliberately restores synthetic account roles and passwords.
+
+- `POST /admin/users`: create an employee using `username`, `name`, `password`.
+  The server assigns tenant, ID and employee role. Usernames are globally unique
+  and lower-case ASCII (3–64 chars, starts with a letter; digits and underscores
+  allowed); password length 16–256. Duplicate usernames return generic 409.
+- `PATCH /admin/users/{username}/role`: body `{"role":"admin"}` or
+  `{"role":"employee"}`. Administrators can change roles of other authenticated
+  accounts in their tenant, never their own. Missing/foreign accounts return 404.
+  The caller is checked again after acquiring a tenant row lock; on PostgreSQL
+  READ COMMITTED, role changes via this API are serialized per tenant. Other
+  requests already in flight may still complete under the previous role.
+- No account deletion, invitations, password resets, role audit trail or rate
+  limiting. Creation reveals global username availability to administrators.
+  Passwords are synthetic and local only; never commit them. Usernames immutable.
+- Manual test: promote Charlie as Alice, verify Charlie's existing token now
+  accesses GET /admin/users, then demote Charlie and verify 403. Restore Charlie
+  to employee before tests. Avoid creating permanent accounts in the seeded
+  test environment; the automated creation test rolls back automatically.
+
+Run the full SQLite suite and the PostgreSQL test_lab.py suite as before. The
+SQLite tests do not establish concurrent PostgreSQL locking correctness; the
+migration was compiled offline and the PostgreSQL suite requires local testing.

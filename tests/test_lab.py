@@ -141,7 +141,8 @@ def test_password_hashes(database):
     with Session(database) as session:
         for row in session.scalars(select(UserRow)):
             assert row.password_hash.startswith('$argon2id$')
-            assert row.password_hash != PASSWORDS[row.username]
+            if row.username in PASSWORDS:
+                assert row.password_hash != PASSWORDS[row.username]
 
 
 @pytest.mark.parametrize('username', ['alice', 'unknown-user'])
@@ -170,7 +171,9 @@ def test_password_not_echoed():
 def test_admin_tenant_scope(username, names):
     response = client.get('/admin/users', headers=auth(username))
     assert response.status_code == 200
-    assert {item['name'] for item in response.json()} == names
+    assert names <= {item['name'] for item in response.json()}
+    assert all(item['tenant_id'] == {'alice':'company-a','bob':'company-b'}[username]
+               for item in response.json())
     assert all(set(item) == {'name','tenant_id','username','role'} for item in response.json())
 
 
@@ -451,3 +454,102 @@ def test_document_parent_cascade(writable):
 def next_session():
     from contextlib import contextmanager
     return contextmanager(app.dependency_overrides[get_session])()
+
+
+NEW_ACCOUNT = {'username': 'delta_test', 'name': 'Delta', 'password': 'Synthetic-password-12345'}
+
+
+def test_employee_creation_and_login(writable):
+    response = writable.post('/admin/users', headers=auth('alice'), json=NEW_ACCOUNT)
+    assert response.status_code == 201, response.text
+    expected = {'name': 'Delta', 'username': 'delta_test', 'tenant_id': 'company-a', 'role': 'employee'}
+    assert response.json() == expected
+    login = writable.post('/auth/login', json={k: NEW_ACCOUNT[k] for k in ('username', 'password')})
+    assert login.status_code == 200
+    headers = auth(login.json()['access_token'])
+    assert writable.get('/me', headers=headers).json() == expected
+    assert writable.get('/admin/users', headers=headers).status_code == 403
+    assert writable.get('/projects/101', headers=headers).status_code == 200
+    assert writable.get('/projects/201', headers=headers).status_code == 404
+    assert expected in writable.get('/admin/users', headers=auth('alice')).json()
+    assert expected not in writable.get('/admin/users', headers=auth('bob')).json()
+    with next_session() as session:
+        row = session.scalar(select(UserRow).where(UserRow.username == 'delta_test'))
+        assert row.password_hash.startswith('$argon2id$')
+        assert row.password_hash != NEW_ACCOUNT['password']
+
+
+def test_role_changes_apply_to_existing_token(writable):
+    path = '/admin/users/charlie/role'
+    assert writable.patch(path, headers=auth('alice'), json={'role': 'admin'}).status_code == 200
+    assert writable.get('/admin/users', headers=auth('charlie')).status_code == 200
+    assert writable.patch(path, headers=auth('alice'), json={'role': 'employee'}).status_code == 200
+    assert writable.get('/admin/users', headers=auth('charlie')).status_code == 403
+    assert writable.patch('/admin/users/alice/role', headers=auth('charlie'), json={'role':'employee'}).status_code == 403
+
+
+@pytest.mark.parametrize('actor,target', [('alice','bob'), ('bob','alice'), ('bob','charlie'), ('alice','unknown_user')])
+def test_cross_tenant_user_role_denied(writable, actor, target):
+    response = writable.patch(f'/admin/users/{target}/role', headers=auth(actor), json={'role':'employee'})
+    assert response.status_code == 404
+    assert response.json() == {'detail':'User not found'}
+    assert writable.get('/admin/users', headers=auth('alice')).status_code == 200
+    assert writable.get('/admin/users', headers=auth('bob')).status_code == 200
+
+
+@pytest.mark.parametrize('actor', ['alice', 'bob'])
+def test_admin_cannot_demote_self(writable, actor):
+    assert writable.patch(f'/admin/users/{actor}/role', headers=auth(actor), json={'role':'employee'}).status_code == 403
+    assert writable.get('/admin/users', headers=auth(actor)).status_code == 200
+
+
+@pytest.mark.parametrize('method,path,body', [('POST','/admin/users',NEW_ACCOUNT), ('PATCH','/admin/users/alice/role',{'role':'employee'})])
+@pytest.mark.parametrize('actor,expected', [('charlie',403), (None,401)])
+def test_user_management_requires_admin(writable, method, path, body, actor, expected):
+    assert writable.request(method,path,headers=auth(actor) if actor else {},json=body).status_code == expected
+
+
+@pytest.mark.parametrize('extra', [{'role':'admin'}, {'tenant_id':'company-b'}, {'id':1}, {'password_hash':'fake'}])
+def test_user_create_mass_assignment(writable, extra):
+    assert writable.post('/admin/users', headers=auth('alice'), json={**NEW_ACCOUNT, **extra}).status_code == 422
+
+
+@pytest.mark.parametrize('body', [{'role':'superadmin'}, {'role':'admin','tenant_id':'company-b'}, {'role':'admin','password_hash':'fake'}])
+def test_role_change_validation(writable, body):
+    assert writable.patch('/admin/users/charlie/role', headers=auth('alice'), json=body).status_code == 422
+    assert writable.get('/admin/users', headers=auth('charlie')).status_code == 403
+
+
+@pytest.mark.parametrize('extra', [{'username':'UPPER'}, {'username':'ab'}, {'password':'short'}, {'name':'  '}, {'name':'a\x00b'}])
+def test_invalid_new_account(writable, extra):
+    response = writable.post('/admin/users', headers=auth('alice'), json={**NEW_ACCOUNT, **extra})
+    assert response.status_code == 422
+    assert NEW_ACCOUNT['password'] not in response.text
+
+
+@pytest.mark.parametrize('username', ['alice', 'bob'])
+def test_duplicate_username(writable, username):
+    response = writable.post('/admin/users', headers=auth('alice'), json={**NEW_ACCOUNT,'username':username})
+    assert response.status_code == 409
+    assert response.json() == {'detail':'Username unavailable'}
+    assert writable.get('/admin/users', headers=auth('alice')).status_code == 200
+
+
+def test_user_fixtures_unchanged(database):
+    with Session(database) as session:
+        rows = session.scalars(select(UserRow).where(UserRow.id.in_([1,2,3])).order_by(UserRow.id)).all()
+        assert [(row.username,row.role) for row in rows] == [('alice','admin'),('bob','admin'),('charlie','employee')]
+        assert session.scalar(select(UserRow).where(UserRow.username == 'delta_test')) is None
+
+
+def test_stale_admin_role_rechecked(writable):
+    from fastapi import HTTPException
+    from lab.main import User, lock_user_administration
+    assert writable.patch('/admin/users/charlie/role', headers=auth('alice'), json={'role':'admin'}).status_code == 200
+    stale = User.model_validate(writable.get('/me', headers=auth('charlie')).json())
+    assert stale.role == 'admin'
+    assert writable.patch('/admin/users/charlie/role', headers=auth('alice'), json={'role':'employee'}).status_code == 200
+    with next_session() as session:
+        with pytest.raises(HTTPException) as exc:
+            lock_user_administration(stale, session)
+        assert exc.value.status_code == 403
