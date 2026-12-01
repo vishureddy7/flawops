@@ -1,5 +1,5 @@
 """Relational schema; these are storage models, not HTTP response models."""
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, Identity, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -25,6 +25,6 @@ class UserRow(Base):
 
 class ProjectRow(Base):
     __tablename__ = "projects"
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)

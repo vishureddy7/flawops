@@ -1,14 +1,14 @@
 """Local-only API with password authentication and tenant-scoped RBAC."""
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 import jwt
 import secrets
 from lab.auth import HASHER, LIFETIME, issue_token, token_user_id, verify_password
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
@@ -18,7 +18,7 @@ import logging
 from lab.db import get_session
 from lab.models import ProjectRow, UserRow
 
-app = FastAPI(title="Sentinel Lab — Local training only", version="0.3.0")
+app = FastAPI(title="Sentinel Lab — Local training only", version="0.4.0")
 bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 DB = Annotated[Session, Depends(get_session)]
@@ -37,6 +37,14 @@ class Project(BaseModel):
     id: int
     name: str
     tenant_id: str
+
+
+ProjectId = Annotated[int, Path(ge=1, le=2147483647)]
+
+
+class ProjectWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 class Login(BaseModel):
@@ -98,10 +106,17 @@ def current_user(
     return User.model_validate(user)
 
 
-@app.get('/admin/users')
-def list_users(user: Annotated[User, Depends(current_user)], db: DB) -> list[User]:
+def require_admin(user: Annotated[User, Depends(current_user)]) -> User:
     if user.role != 'admin':
         raise HTTPException(403, 'Administrator role required')
+    return user
+
+
+Admin = Annotated[User, Depends(require_admin)]
+
+
+@app.get('/admin/users')
+def list_users(user: Admin, db: DB) -> list[User]:
     statement = select(UserRow).where(UserRow.tenant_id == user.tenant_id,
                                        UserRow.username.is_not(None),
                                        UserRow.password_hash.is_not(None)).order_by(UserRow.id)
@@ -125,7 +140,7 @@ def list_projects(user: Annotated[User, Depends(current_user)], db: DB) -> list[
 
 
 @app.get("/projects/{project_id}")
-def get_project(project_id: int, user: Annotated[User, Depends(current_user)], db: DB) -> Project:
+def get_project(project_id: ProjectId, user: Annotated[User, Depends(current_user)], db: DB) -> Project:
     statement = select(ProjectRow).where(
         ProjectRow.id == project_id,
         ProjectRow.tenant_id == user.tenant_id,
@@ -134,3 +149,39 @@ def get_project(project_id: int, user: Annotated[User, Depends(current_user)], d
     if project is None:
         raise HTTPException(404, "Project not found")
     return Project.model_validate(project)
+
+
+@app.post("/projects", status_code=201)
+def create_project(data: ProjectWrite, user: Admin, db: DB) -> Project:
+    # The authenticated account determines ownership, never the request body.
+    row = ProjectRow(name=data.name, tenant_id=user.tenant_id)
+    db.add(row)
+    db.flush()
+    result = Project.model_validate(row)
+    db.commit()
+    return result
+
+
+@app.patch("/projects/{project_id}")
+def rename_project(project_id: ProjectId, data: ProjectWrite, user: Admin, db: DB) -> Project:
+    # Authorize and update in one statement rather than read-then-write.
+    statement = (update(ProjectRow)
+                 .where(ProjectRow.id == project_id, ProjectRow.tenant_id == user.tenant_id)
+                 .values(name=data.name).returning(ProjectRow))
+    row = db.scalar(statement)
+    if row is None:
+        raise HTTPException(404, "Project not found")
+    result = Project.model_validate(row)
+    db.commit()
+    return result
+
+
+@app.delete("/projects/{project_id}", status_code=204)
+def delete_project(project_id: ProjectId, user: Admin, db: DB) -> Response:
+    statement = (delete(ProjectRow)
+                 .where(ProjectRow.id == project_id, ProjectRow.tenant_id == user.tenant_id)
+                 .returning(ProjectRow.id))
+    if db.scalar(statement) is None:
+        raise HTTPException(404, "Project not found")
+    db.commit()
+    return Response(status_code=204)

@@ -249,3 +249,102 @@ def test_configuration_is_idempotent(tmp_path):
     assert values['LAB_DB_PASSWORD'] == 'synthetic-test-value'
     assert len(bytes.fromhex(values['LAB_JWT_SECRET'])) == 32
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.fixture
+def writable(database):
+    """Rollback all project changes, including API commits, after each test."""
+    previous = app.dependency_overrides[get_session]
+    with database.connect() as conn:
+        transaction = conn.begin()
+        if conn.dialect.name == 'sqlite':
+            # sqlite3 legacy mode does not issue BEGIN before a SAVEPOINT.
+            conn.exec_driver_sql('BEGIN')
+
+        def override():
+            with Session(conn, join_transaction_mode='create_savepoint') as session:
+                yield session
+
+        app.dependency_overrides[get_session] = override
+        try:
+            yield client
+        finally:
+            app.dependency_overrides[get_session] = previous
+            transaction.rollback()
+
+
+def test_project_crud(writable):
+    response = writable.post('/projects', headers=auth('alice'), json={'name': 'Demo project'})
+    assert response.status_code == 201
+    project = response.json()
+    assert project['tenant_id'] == 'company-a'
+    assert project['id'] not in (101, 201)
+    path = f"/projects/{project['id']}"
+    assert writable.get(path, headers=auth('charlie')).json() == project
+    assert writable.get(path, headers=auth('bob')).status_code == 404
+    response = writable.patch(path, headers=auth('alice'), json={'name': 'Renamed'})
+    assert response.status_code == 200
+    assert writable.get(path, headers=auth('alice')).json()['name'] == 'Renamed'
+    response = writable.delete(path, headers=auth('alice'))
+    assert response.status_code == 204 and not response.content
+    assert writable.get(path, headers=auth('alice')).status_code == 404
+
+
+@pytest.mark.parametrize('method,path,body', [
+    ('POST','/projects',{'name':'New'}), ('PATCH','/projects/101',{'name':'Changed'}),
+    ('DELETE','/projects/101',None),
+])
+def test_employee_cannot_write(writable, method, path, body):
+    assert writable.request(method,path,headers=auth('charlie'),json=body).status_code == 403
+    assert writable.get('/projects/101',headers=auth('alice')).json()['name'] == 'Website Redesign'
+    assert len(writable.get('/projects',headers=auth('alice')).json()) == 1
+
+
+@pytest.mark.parametrize('method,path,body', [
+    ('POST','/projects',{'name':'New'}), ('PATCH','/projects/101',{'name':'Changed'}),
+    ('DELETE','/projects/101',None),
+])
+def test_anonymous_cannot_write(writable, method, path, body):
+    assert writable.request(method,path,json=body).status_code == 401
+
+
+@pytest.mark.parametrize('method,body', [('PATCH',{'name':'Changed'}),('DELETE',None)])
+@pytest.mark.parametrize('actor,owner,project_id', [('alice','bob',201),('bob','alice',101)])
+def test_cross_tenant_write_denied(writable, method, body, actor, owner, project_id):
+    path = f'/projects/{project_id}'
+    original = writable.get(path,headers=auth(owner)).json()
+    response = writable.request(method,path,headers=auth(actor),json=body)
+    assert response.status_code == 404
+    assert response.json() == writable.request(method,'/projects/999',headers=auth(actor),json=body).json()
+    assert writable.get(path,headers=auth(owner)).json() == original
+
+
+@pytest.mark.parametrize('method,path', [('POST','/projects'),('PATCH','/projects/101')])
+@pytest.mark.parametrize('extra', [{'tenant_id':'company-b'}, {'id':201}, {'role':'admin'}])
+def test_mass_assignment_rejected(writable, method, path, extra):
+    assert writable.request(method,path,headers=auth('alice'),json={'name':'Changed',**extra}).status_code == 422
+    assert writable.get('/projects/101',headers=auth('alice')).json()['name'] == 'Website Redesign'
+    assert len(writable.get('/projects',headers=auth('alice')).json()) == 1
+
+
+@pytest.mark.parametrize('name', ['', '   ', 'x'*101, None])
+def test_invalid_project_name(writable, name):
+    assert writable.post('/projects',headers=auth('alice'),json={'name':name}).status_code == 422
+
+
+def test_bob_can_create_in_own_tenant(writable):
+    result = writable.post('/projects',headers=auth('bob'),json={'name':'  Bob project  '})
+    assert result.status_code == 201
+    assert result.json()['name'] == 'Bob project'
+    assert result.json()['tenant_id'] == 'company-b'
+
+
+def test_project_id_out_of_range(writable):
+    assert writable.delete('/projects/2147483648',headers=auth('alice')).status_code == 422
+
+
+def test_write_tests_leave_fixtures_intact(database):
+    with Session(database) as session:
+        rows = session.scalars(select(ProjectRow).order_by(ProjectRow.id)).all()
+        assert [(r.id,r.name,r.tenant_id) for r in rows] == [
+            (101,'Website Redesign','company-a'),(201,'Customer Portal','company-b')]

@@ -20,3 +20,29 @@ Swagger UI: http://127.0.0.1:8000/docs. POST /auth/login accepts JSON username a
 The migration adds username, password_hash and role fields; existing users remain unable to log in until configured. Seeding restores the three synthetic identities and their roles; reruns preserve password hashes when the configured password is unchanged. Do not use the seed script on a real database.
 
 Tests default to isolated SQLite, including upgrade from the previous schema. The opt-in PostgreSQL suite reads the seeded local database; migration and config tests use temporary files. JWTs expire after 15 minutes; role and tenant are loaded from the DB on each request. JWT signing uses a dedicated random 256-bit HMAC key. Passwords use Argon2id; login errors do not distinguish missing users and wrong passwords. No refresh tokens, MFA, rate limiting, revocation list, TLS or production identity provider yet. The local lab is not production authentication. The dependency versions are ranges, not lockfiles.
+
+## Phase 2.4.1 — Project CRUD
+
+Apply migration `0003` before starting the API. It adds a PostgreSQL identity
+sequence to the existing project primary key and preserves existing rows. New
+PostgreSQL project IDs start above the existing maximum and the reserved demo
+range. SQLite uses its existing integer primary key behavior.
+
+Administrators can create, rename and delete projects within their own tenant.
+Employees can read their own tenant's projects but cannot modify them. Project
+write bodies accept only `name` (1–100 characters after trimming whitespace).
+Ownership is assigned server-side; the update/delete predicates include both
+project ID and authenticated tenant ID. Foreign or missing projects return 404.
+
+Use only synthetic projects for manual writes. Create a new project, note its
+returned ID, rename it, test denied access from the other accounts, then delete
+that same newly created project. Do not alter seed projects 101 or 201.
+
+Run `python -m pytest -q` and `SENTINEL_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py`
+against a migrated, seeded local lab. Write tests use outer transactions and
+savepoints; row changes roll back after each test. PostgreSQL sequence increments
+are not rolled back, so gaps in generated IDs are normal. Do not run these tests
+against a production database or while other clients are modifying fixtures.
+
+Limitations: no document management, project-level membership, audit logging,
+rate limiting or production hardening yet. The API remains localhost-only.
