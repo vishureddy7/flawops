@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "BENCH-001",
+      "category": "SQL injection",
+      "cwe": "CWE-89",
+      "assumptions": "Untrusted name enters SQL syntax versus a bound value.",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/sql_query.py",
+          "expected_vulnerable": true,
+          "sha256": "a4818dc95a4ead3b7e504c56ab3f8d4c70d1cc925e4bbf15d36a9bd8d33a315d",
+          "line": 2
+        },
+        "patched": {
+          "path": "fixtures/patched/sql_query.py",
+          "expected_vulnerable": false,
+          "sha256": "d7e93d9605e6b38b210353333c40be886ac6e746cae75c1b788ddcb65eb2dd72",
+          "line": 2
+        }
+      }
+    },
+    {
+      "id": "BENCH-002",
+      "category": "Cross-site scripting",
+      "cwe": "CWE-79",
+      "assumptions": "Untrusted name inserted into HTML text versus escaping.",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/html_output.py",
+          "expected_vulnerable": true,
+          "sha256": "69f141a065dc90883d9f55df778af79f7c333d2d61380f7f4997f4beb40def34",
+          "line": 5
+        },
+        "patched": {
+          "path": "fixtures/patched/html_output.py",
+          "expected_vulnerable": false,
+          "sha256": "a3557f31e8e0becf20becdbd5cb8b7eb734d4ed9e012667cf9af005222b54c82",
+          "line": 6
+        }
+      }
+    },
+    {
+      "id": "BENCH-003",
+      "category": "Path traversal",
+      "cwe": "CWE-22",
+      "assumptions": "Assume trusted non-writable document directory; allowlist and containment.",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/document_path.py",
+          "expected_vulnerable": true,
+          "sha256": "63400890e964a11ebd6fb871e792ead5195bea8544ecb46ef8619ab6e38dcb20",
+          "line": 5
+        },
+        "patched": {
+          "path": "fixtures/patched/document_path.py",
+          "expected_vulnerable": false,
+          "sha256": "6016a5647fce223353b364d7dc4c77b195e8811175c3b9773a6bd284d1999cef",
+          "line": 11
+        }
+      }
+    },
+    {
+      "id": "BENCH-004",
+      "category": "Weak password hashing",
+      "cwe": "CWE-916",
+      "assumptions": "Fast unsalted digest versus adaptive salted Argon2id.",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/password_storage.py",
+          "expected_vulnerable": true,
+          "sha256": "ea92037cde5e290ebbfeb4074d1d390068be6f2c1bccaed9d4586ffbc17b965a",
+          "line": 5
+        },
+        "patched": {
+          "path": "fixtures/patched/password_storage.py",
+          "expected_vulnerable": false,
+          "sha256": "976f8fcf966213822c61f859fb868819d0f527535fb0b8a6b295e46a18c9fa14",
+          "line": 5
+        }
+      }
+    },
+    {
+      "id": "BENCH-005",
+      "category": "Predictable security token",
+      "cwe": "CWE-330",
+      "assumptions": "Non-cryptographic PRNG versus cryptographic randomness.",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/reset_token.py",
+          "expected_vulnerable": true,
+          "sha256": "93b14d2ec814802d28056b4c447616cf5031146ff1ae552d25f0b827386bae70",
+          "line": 5
+        },
+        "patched": {
+          "path": "fixtures/patched/reset_token.py",
+          "expected_vulnerable": false,
+          "sha256": "cf15d049d5bf075fff6422e80be2d72df8918a444c5cca7d40908376d79fb48e",
+          "line": 5
+        }
+      }
+    },
+    {
+      "id": "BENCH-006",
+      "category": "Missing Secure cookie flag",
+      "cwe": "CWE-614",
+      "assumptions": "Assume HTTPS application and a sensitive session cookie.",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/session_cookie.py",
+          "expected_vulnerable": true,
+          "sha256": "18760dd14a8d5c5636cd14a78b0f8cb069a573df3de3ebe1c24dde631e58353c",
+          "line": 5
+        },
+        "patched": {
+          "path": "fixtures/patched/session_cookie.py",
+          "expected_vulnerable": false,
+          "sha256": "36f90bb862c583f043a8b907b8f2ace900ceb4eadfcf63d080c4a43cbb4370f2",
+          "line": 5
+        }
+      }
+    }
+  ]
+}
