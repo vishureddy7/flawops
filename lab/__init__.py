@@ -1,1 +1,1 @@
-"""Local-only Sentinel training application."""
+"""Local-only FlawOps training application."""

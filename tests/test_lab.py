@@ -25,7 +25,7 @@ client = TestClient(app)
 
 @pytest.fixture(scope="module", autouse=True)
 def database():
-    postgres = os.getenv("SENTINEL_TEST_POSTGRES") == "1"
+    postgres = os.getenv("FLAWOPS_TEST_POSTGRES") == "1"
     if postgres:
         engine = get_engine()  # Only read pre-seeded local PostgreSQL fixtures.
     else:
@@ -75,7 +75,7 @@ def test_invalid_project_id():
     assert client.get("/projects/not-an-integer", headers=auth("alice")).status_code == 422
 
 
-PASSWORDS = (configured_passwords() if os.getenv('SENTINEL_TEST_POSTGRES') == '1'
+PASSWORDS = (configured_passwords() if os.getenv('FLAWOPS_TEST_POSTGRES') == '1'
              else {name: secrets.token_urlsafe(24) for name in ('alice', 'bob', 'charlie')})
 
 

@@ -1,4 +1,4 @@
-# Sentinel Lab — Phase 2.3
+# FlawOps Lab — Phase 2.3
 
 Local training only. Do not expose externally or use real personal data.
 
@@ -11,7 +11,7 @@ docker compose -f compose.lab.yaml up -d --wait
 python -m alembic -c alembic-lab.ini upgrade head
 python -m lab.seed
 python -m pytest -q
-SENTINEL_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py
+FLAWOPS_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py
 python -m uvicorn lab.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -38,7 +38,7 @@ Use only synthetic projects for manual writes. Create a new project, note its
 returned ID, rename it, test denied access from the other accounts, then delete
 that same newly created project. Do not alter seed projects 101 or 201.
 
-Run `python -m pytest -q` and `SENTINEL_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py`
+Run `python -m pytest -q` and `FLAWOPS_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py`
 against a migrated, seeded local lab. Write tests use outer transactions and
 savepoints; row changes roll back after each test. PostgreSQL sequence increments
 are not rolled back, so gaps in generated IDs are normal. Do not run these tests
@@ -65,7 +65,7 @@ Never delete the seeded projects. Only use disposable synthetic records.
   both editable fields, not a partial field merge. Lists omit document content.
 - Example body: `{"title":"Security notes","content":"Synthetic training data"}`.
 
-Run `python -m pytest -q` and `SENTINEL_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py`.
+Run `python -m pytest -q` and `FLAWOPS_TEST_POSTGRES=1 python -m pytest -q tests/test_lab.py`.
 The tests create disposable documents and roll back data changes. PostgreSQL
 identity sequence gaps remain normal. SQLite suite verified; PostgreSQL DDL
 compiled offline but live integration requires local verification.

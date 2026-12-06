@@ -1,4 +1,4 @@
-# Sentinel Lab — STRIDE threat model
+# FlawOps Lab — STRIDE threat model
 
 Status: initial design review; not a security certification. Baseline: commit `97beff8` as reported by the developer; review performed against the cumulative Phase 1–2.5.2 source bundles, not a live checkout. Revisit after architecture, authentication, deployment or permissions change.
 

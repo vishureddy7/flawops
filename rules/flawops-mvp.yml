@@ -1,0 +1,47 @@
+rules:
+  - id: flawops.sql-string-interpolation
+    languages: [python]
+    message: Review interpolated SQL passed to execute; use bound parameters.
+    severity: ERROR
+    metadata: {cwe: CWE-89}
+    pattern: $DB.execute(f"...")
+  - id: flawops.html-response-interpolation
+    languages: [python]
+    message: Review interpolated HTML response for unescaped values.
+    severity: WARNING
+    metadata: {cwe: CWE-79}
+    patterns:
+      - pattern: HTMLResponse(f"...")
+      - pattern-not: HTMLResponse(f"<p>{escape($X)}</p>")
+  - id: flawops.unchecked-path-read
+    languages: [python]
+    message: Review user-controlled path joins before reading documents.
+    severity: ERROR
+    metadata: {cwe: CWE-22}
+    pattern: ($ROOT / $NAME).read_text(...)
+  - id: flawops.fast-password-digest
+    languages: [python]
+    message: Review fast SHA-256 digest in password hashing function.
+    severity: ERROR
+    metadata: {cwe: CWE-916}
+    patterns:
+      - pattern-inside: |
+          def hash_password(...):
+            ...
+      - pattern: hashlib.sha256(...)
+  - id: flawops.noncrypto-reset-token
+    languages: [python]
+    message: Use cryptographically secure randomness for reset tokens.
+    severity: ERROR
+    metadata: {cwe: CWE-330}
+    patterns:
+      - pattern-inside: |
+          def make_reset_token(...):
+            ...
+      - pattern: random.getrandbits(...)
+  - id: flawops.insecure-cookie-flag
+    languages: [python]
+    message: Review sensitive cookies explicitly missing Secure flag.
+    severity: WARNING
+    metadata: {cwe: CWE-614}
+    pattern: $R.set_cookie(..., secure=False, ...)

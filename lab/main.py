@@ -18,7 +18,7 @@ import logging
 from lab.db import get_session
 from lab.models import DocumentRow, ProjectRow, TenantRow, UserRow
 
-app = FastAPI(title="Sentinel Lab — Local training only", version="0.6.0")
+app = FastAPI(title="FlawOps Lab — Local training only", version="0.6.0")
 bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 DB = Annotated[Session, Depends(get_session)]

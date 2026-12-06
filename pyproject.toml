@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sentinel-appsec"
+name = "flawops-appsec"
 version = "0.1.0"
 description = "Evidence-driven application security engineering platform"
 requires-python = ">=3.12"

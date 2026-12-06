@@ -32,7 +32,7 @@ def environment():
     def blocked_engine():
         raise RuntimeError('External database access is disabled in the comparison lab')
 
-    with tempfile.TemporaryDirectory(prefix='sentinel-pair-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='flawops-pair-') as tmp:
         engine = create_engine(URL.create('sqlite', database=str(Path(tmp) / 'synthetic.db')))
 
         @event.listens_for(engine, 'connect')
@@ -46,7 +46,7 @@ def environment():
         auth.signing_key = lambda: key
         db.get_engine = blocked_engine
         app.dependency_overrides[db.get_session] = session
-        app.title = f'Sentinel Lab — {variant.upper()} — synthetic data only'
+        app.title = f'FlawOps Lab — {variant.upper()} — synthetic data only'
         app.openapi_schema = None
         try:
             Base.metadata.create_all(engine)

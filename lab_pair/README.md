@@ -1,4 +1,4 @@
-# Sentinel comparison lab — Phase 2.5.1
+# FlawOps comparison lab — Phase 2.5.1
 
 Run from the repository root in the existing virtual environment:
 

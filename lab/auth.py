@@ -9,8 +9,8 @@ from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHas
 from dotenv import load_dotenv
 
 HASHER = PasswordHasher()
-ISSUER = 'sentinel-lab'
-AUDIENCE = 'sentinel-lab-api'
+ISSUER = 'flawops-lab'
+AUDIENCE = 'flawops-lab-api'
 LIFETIME = 900
 
 

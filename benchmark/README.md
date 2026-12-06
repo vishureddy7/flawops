@@ -1,4 +1,4 @@
-# Sentinel static benchmark — development corpus v1
+# FlawOps static benchmark — development corpus v1
 
 Six manually labelled pairs (12 Python fixtures), each targeting one CWE under the assumptions in `manifest.json`. These are not routes, not imported by the lab and not executed by the validator. Never deploy the vulnerable examples. Use only synthetic/owned environments. The patched label means the intended weakness is addressed in context, not that the file is universally secure.
 

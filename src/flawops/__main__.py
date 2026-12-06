@@ -3,7 +3,7 @@
 from dataclasses import replace
 import json
 
-from sentinel.models import Finding, Severity
+from flawops.models import Finding, Severity
 
 
 def main() -> None:

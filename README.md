@@ -1,4 +1,4 @@
-# Sentinel — Phase 1 foundation
+# FlawOps — Phase 1 foundation
 
 Local-first application security engineering project. This starter implements a
 canonical observation model and versioned scanner-local finding fingerprint.
@@ -13,7 +13,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[dev]'
 python -m pytest -q
-python -m sentinel
+python -m flawops
 ```
 
 The demo uses synthetic metadata only. No credentials, real findings, external

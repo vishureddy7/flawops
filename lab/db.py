@@ -17,8 +17,8 @@ def get_engine() -> Engine:
     if not password:
         raise RuntimeError("LAB_DB_PASSWORD missing; generate the local .env file")
     url = URL.create(
-        "postgresql+psycopg", username="sentinel_lab", password=password,
-        host="127.0.0.1", port=55432, database="sentinel_lab",
+        "postgresql+psycopg", username="flawops_lab", password=password,
+        host="127.0.0.1", port=55432, database="flawops_lab",
     )
     return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
 

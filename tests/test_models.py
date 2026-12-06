@@ -2,12 +2,12 @@ from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
-from sentinel.models import Finding, Severity
+from flawops.models import Finding, Severity
 
 
 @pytest.fixture
 def finding():
-    return Finding("lab", "semgrep", "sentinel.example", "src/a.py::example", "rev-1")
+    return Finding("lab", "semgrep", "flawops.example", "src/a.py::example", "rev-1")
 
 
 def test_fingerprint_is_deterministic(finding):
