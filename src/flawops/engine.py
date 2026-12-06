@@ -237,7 +237,7 @@ def run_tool(tool, root, target, docker=False):
                 cmd = ['semgrep','scan','--config',str(rulefile),'--json','--metrics=off','--disable-version-check','--no-git-ignore','--disable-nosem','--no-rewrite-rule-ids','.']
                 cwd = target
         elif tool == 'trivy':
-            cmd = ['trivy','fs','--scanners','vuln','--format','json','--exit-code','0','.']; cwd = target
+            cmd = ['trivy','fs','--scanners','vuln','--list-all-pkgs','--format','json','--exit-code','0','.']; cwd = target
         elif tool == 'gitleaks':
             cmd = ['gitleaks','dir','.','--redact=100','--report-format','json','--report-path',str(output),'--exit-code','23','--no-banner']; cwd = target
         else:
@@ -318,16 +318,31 @@ def main():
             revision=digest.hexdigest()
             for tool in dict.fromkeys(args.tools):
                 start=time.monotonic()
+                tool_revision=revision; package_count=None
                 try:
-                    if tool=='trivy' and args.scope=='benchmark': raise ValueError('No dependency manifest in benchmark')
-                    findings=normalize(tool,run_tool(tool,root,target,args.docker),args.scope,revision)
+                    if tool=='trivy':
+                        if args.scope!='lab': raise ValueError('No dependency manifest in benchmark')
+                        from flawops.dependencies import installed_requirements, verify_package_coverage
+                        pins=installed_requirements((target/'requirements.txt').read_text())
+                        tool_revision=sha256((revision+'\n'+pins).encode()).hexdigest()
+                        with tempfile.TemporaryDirectory(prefix='flawops-deps-') as dep_tmp:
+                            dep_target=Path(dep_tmp)
+                            (dep_target/'requirements.txt').write_text(pins)
+                            data=run_tool(tool,root,dep_target,args.docker)
+                        package_count=verify_package_coverage(data,pins)
+                        findings=normalize(tool,data,args.scope,tool_revision)
+                    else:
+                        findings=normalize(tool,run_tool(tool,root,target,args.docker),args.scope,tool_revision)
                     status='completed'
                 except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,subprocess.SubprocessError) as exc:
                     findings=[]; status='failed'
                     failure=type(exc).__name__
                 elapsed=round(time.monotonic()-start,3)
-                run=store.record(tool,args.scope,revision,status,findings,elapsed,'local scan')
+                run=store.record(tool,args.scope,tool_revision,status,findings,elapsed,'installed lab dependency closure' if tool=='trivy' else 'local scan')
                 results.append((status,findings)); summary.append({'tool':tool,'status':status,'findings':len(findings),'seconds':elapsed,'run':run})
+                if tool=='trivy':
+                    summary[-1]['revision']=tool_revision
+                    if package_count is not None: summary[-1]['packages_assessed']=package_count
                 if status=='failed': summary[-1]['failure_type']=failure
         passed=gate(results)
         print(json.dumps({'scope':args.scope,'revision':revision,'scans':summary,'high_severity_gate': 'pass' if passed else 'block'},indent=2))
