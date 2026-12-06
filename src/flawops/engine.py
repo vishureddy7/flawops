@@ -192,6 +192,18 @@ class Store:
         return {name: [dict(r) for r in self.db.execute('SELECT * FROM '+name)] for name in ('runs','findings','events','cvss_assessments')}
 
 
+def open_store(path=None):
+    import os
+    if path is not None:
+        return Store(path)
+    backend=os.getenv('FLAWOPS_ENGINE_BACKEND','sqlite')
+    if backend=='postgres':
+        from flawops.postgres import PostgresStore
+        return PostgresStore()
+    if backend!='sqlite': raise ValueError('Unsupported engine backend')
+    return Store('artifacts/flawops.db')
+
+
 def gate(results, threshold=Severity.HIGH):
     # Gate never trusts triage overrides or missing/failed scans.
     return bool(results) and all(status == 'completed' and not any(f.severity == Severity.UNKNOWN or RANK[f.severity] >= RANK[threshold] for f in findings) for status,findings in results)
@@ -267,7 +279,7 @@ def snapshot(root, scope, target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--db',default='artifacts/flawops.db')
+    parser.add_argument('--db',help='Explicit SQLite database override')
     subs = parser.add_subparsers(dest='command',required=True)
     scan = subs.add_parser('scan'); scan.add_argument('--scope',choices=['lab','benchmark'],default='lab'); scan.add_argument('--tools',nargs='+',choices=TOOLS[:3],default=['semgrep']); scan.add_argument('--docker',action='store_true'); scan.add_argument('--gate',action='store_true')
     imp = subs.add_parser('import'); imp.add_argument('tool',choices=TOOLS); imp.add_argument('report',type=Path); imp.add_argument('--asset',required=True); imp.add_argument('--revision',required=True)
@@ -276,7 +288,11 @@ def main():
     score = subs.add_parser('score'); score.add_argument('fingerprint'); score.add_argument('--vector',required=True); score.add_argument('--reason',required=True)
     args = parser.parse_args()
     root = Path.cwd().resolve()
-    store = Store(args.db)
+    try:
+        store = open_store(args.db)
+    except Exception as exc:
+        print("Engine database unavailable: " + type(exc).__name__)
+        return 2
     try:
         if args.command=='report':
             print(json.dumps(store.report(),indent=2)); return 0

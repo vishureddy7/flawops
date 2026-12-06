@@ -162,9 +162,9 @@ def image_scan(root,store):
     return {'tool':'trivy','scope':'lab-image','status':status,'findings':len(findings),'seconds':elapsed,'run':run,'failure_type':failure}
 
 def main():
-    from flawops.engine import Store
+    from flawops.engine import open_store
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--db',default='artifacts/flawops.db')
+    parser.add_argument('--db',help='Explicit SQLite database override')
     sub=parser.add_subparsers(dest='command',required=True)
     sub.add_parser('prepare')
     sub.add_parser('image')
@@ -175,7 +175,11 @@ def main():
         except (OSError,RuntimeError,subprocess.SubprocessError) as exc:
             print(f'Preparation failed: {type(exc).__name__}'); return 2
         return 0
-    store=Store(args.db)
+    try:
+        store=open_store(args.db)
+    except Exception as exc:
+        print("Engine database unavailable: " + type(exc).__name__)
+        return 2
     try:
         result=image_scan(Path.cwd(),store) if args.command=='image' else zap_scan(Path.cwd(),args.variant,store,debug=args.debug)
         print(json.dumps(result,indent=2))

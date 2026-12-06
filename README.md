@@ -24,3 +24,7 @@ Only synthetic/owned local training targets. Never expose deliberately vulnerabl
 ## Local dashboard and expanded scanners
 
 Run `python -m flawops.dashboard` and open http://127.0.0.1:8200/ to view actual stored findings, CVSS assessments and scan history. See [Batch 4](docs/batch4.md) for containerized Gitleaks, Trivy, isolated ZAP passive scanning, image scanning and CodeQL/Checkov report imports. See [observed development benchmark](docs/benchmark-development-results.md) for measured fixture results and their limitations.
+
+## PostgreSQL engine and cloud security
+
+See [Batch 5](docs/batch5.md) for the non-destructive engine database migration, static Terraform assessment with Checkov, and the public-repository CodeQL workflow. No cloud deployment is required. Engine backend selection is explicit; SQLite remains available for CI and local rollback.

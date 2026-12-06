@@ -1,0 +1,3 @@
+# Cloud security fixtures
+
+These Terraform files are static training inputs. Do not run terraform apply, plan, or init; no cloud account or provider credentials are needed. The patched sample narrows SSH ingress and blocks S3 public access; it also configures versioning and encryption. It is not a deployable production baseline and may still generate alerts (for example logging, KMS configuration or security group requirements). Compare actual check IDs and affected resources instead of assuming a clean scan. The offline scanner may omit severity metadata; unknown severity is preserved, not downgraded.

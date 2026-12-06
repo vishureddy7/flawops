@@ -47,7 +47,8 @@ def checkov(data):
         if type(count) is not int or count!=len(checks): raise ValueError('Checkov count mismatch')
         if results.get('parsing_errors'): raise ValueError('Checkov parse errors')
         for check in checks:
-            path=path_id(check['file_path'].removeprefix('/'))
+            raw_path=check['file_path']
+            path=path_id(raw_path.removeprefix('/src/') if raw_path.startswith('/src/') else raw_path.removeprefix('/'))
             line=line_id(check['file_line_range'][0]); rule=identifier(check['check_id'])
             # Stable resource hash disambiguates same-line findings without persisting arbitrary resource text.
             resource=check.get('resource','')

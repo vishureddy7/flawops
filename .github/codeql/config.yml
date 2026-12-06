@@ -1,0 +1,10 @@
+name: FlawOps maintained code only
+paths:
+  - src/flawops
+  - lab
+paths-ignore:
+  - lab/migrations
+  - benchmark
+  - lab_pair
+  - tests
+  - artifacts

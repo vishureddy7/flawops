@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 import argparse
 import sqlite3
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -65,7 +66,18 @@ def render(state):
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlawOps | Security dashboard</title><style>{CSS}</style></head><body><main><div class="eyebrow">FlawOps / Application security</div><h1>Security overview</h1><p>Local read-only dashboard · Scanner observations are not automatically confirmed vulnerabilities. <a href="/">Refresh</a></p><div class="metrics">{metrics}</div><h2>Security posture</h2><div class="cols"><div class="panel"><b>Active severity distribution</b>{bars(s['severity'],['critical','high','medium','low','info','unknown'])}</div><div class="panel"><b>Finding lifecycle</b>{bars(s['lifecycle'],['discovered','confirmed','fix_pending','verified_fixed','false_positive','risk_accepted'])}</div></div><h2>Vulnerability inventory</h2>{findings}<h2>Scan history</h2><p>Failed and imported runs do not establish clean coverage.</p>{runs}<h2>Audit history</h2>{events}<p>Use the CLI to triage or assign reviewed CVSS vectors. No mutations are exposed over HTTP.</p></main></body></html>'''
 
 
-def create_app(path=Path('artifacts/flawops.db')):
+def selected_state(path=None):
+    if path is None and os.getenv('FLAWOPS_ENGINE_BACKEND','sqlite')=='postgres':
+        from flawops.postgres import connect, read_report
+        try:
+            with closing(connect()) as conn:
+                return read_report(conn)
+        except Exception as exc:
+            raise sqlite3.OperationalError('PostgreSQL unavailable') from exc
+    return read_state(Path(path or 'artifacts/flawops.db'))
+
+
+def create_app(path=None):
     app = FastAPI(title='FlawOps dashboard', docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'])
     @app.middleware('http')
@@ -80,18 +92,18 @@ def create_app(path=Path('artifacts/flawops.db')):
         return response
     @app.get('/', response_class=HTMLResponse)
     def index():
-        try: return HTMLResponse(render(read_state(Path(path))))
+        try: return HTMLResponse(render(selected_state(path)))
         except sqlite3.Error: return HTMLResponse('Finding database unavailable. Run the engine report command first.',status_code=503)
     @app.get('/api/summary')
     def stats():
-        try: return summary(read_state(Path(path)))
+        try: return summary(selected_state(path))
         except sqlite3.Error: return JSONResponse({'detail':'Database unavailable'},status_code=503)
     return app
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--db',type=Path,default=Path('artifacts/flawops.db'))
+    parser.add_argument('--db',type=Path,help='Explicit SQLite database override')
     args=parser.parse_args()
     import uvicorn
     uvicorn.run(create_app(args.db),host='127.0.0.1',port=8200,proxy_headers=False,workers=1)
