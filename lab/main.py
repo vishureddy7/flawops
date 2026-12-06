@@ -24,6 +24,20 @@ logger = logging.getLogger(__name__)
 DB = Annotated[Session, Depends(get_session)]
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    # The interactive documentation still uses external Swagger assets.
+    # Do not silently break it with an API-only default-deny CSP.
+    if "text/html" not in response.headers.get("content-type", "").lower():
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    return response
+
+
 class User(BaseModel):
     model_config = ConfigDict(frozen=True, from_attributes=True)
     name: str

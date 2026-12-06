@@ -32,3 +32,7 @@ See [Batch 5](docs/batch5.md) for the non-destructive engine database migration,
 ## Hosted AI-assisted triage (optional)
 
 Batch 6 adds opt-in Groq-based advisory vulnerability analysis, structured output validation, curated code review, separate local assessment storage, a read-only dashboard view and a synthetic AI evaluation suite. No API key is required for the scanner engine or CI. See [AI setup and trust boundaries](docs/batch6.md).
+
+## Challenge benchmark and response hardening
+
+Run `python -m benchmark.challenge_eval --docker` to evaluate the unchanged rules on a separate 20-fixture synthetic challenge corpus. See [Batch 7](docs/batch7.md) for security header changes, residual risks and release verification requirements. Challenge results are distinct from the authored development benchmark and are not an independent blind holdout.

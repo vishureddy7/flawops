@@ -1,0 +1,3 @@
+# Separate synthetic challenge corpus
+
+20 static fixtures (10 vulnerable/patched pairs), authored after the existing 16-rule pack was frozen. Ground truth is the narrow labelled weakness under the stated assumptions, not a declaration that every patched file is wholly secure. These examples intentionally vary expression structure and API usage to expose potential rule misses. Do not import or execute them. Run `python -m benchmark.challenge_eval --docker` from the repository root. The results are not independently sourced or blind holdout metrics. Keep the rule pack unchanged for the initial measurement.
