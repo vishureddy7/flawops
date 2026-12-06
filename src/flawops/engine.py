@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from flawops.models import Finding, Severity
 
-TOOLS = ('semgrep', 'trivy', 'gitleaks', 'zap')
+TOOLS = ('semgrep', 'trivy', 'gitleaks', 'zap', 'codeql', 'checkov')
 RANK = {s: i for i, s in enumerate(Severity)}
 MAX_REPORT = 32 * 1024 * 1024
 STATES = ('discovered', 'confirmed', 'false_positive', 'fix_pending', 'verified_fixed', 'risk_accepted')
@@ -36,7 +36,7 @@ def records(value):
 
 
 def identifier(value):
-    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_./:@+\-]{1,350}', value):
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_./:@+~\-]{1,350}', value):
         raise ValueError('Invalid identifier')
     return value
 
@@ -94,7 +94,14 @@ def normalize(tool, data, asset, revision):
             raise ValueError('Invalid Trivy report or missing results (coverage unknown)')
         for r in records(data['Results']):
             for v in records(r.get('Vulnerabilities') or []):
-                add(v['VulnerabilityID'], path_id(r['Target']) + ':' + identifier(v['PkgName']) + ':' + identifier(v['InstalledVersion']), severity(v['Severity']), v.get('CweIDs'))
+                target = r['Target']
+                if data.get('ArtifactType') == 'container_image':
+                    # OS target includes an image tag and display text; use stable OS identity.
+                    if r.get('Class') == 'os-pkgs':
+                        target = 'os/' + identifier(r['Type'])
+                    else:
+                        target = target.lstrip('/')
+                add(v['VulnerabilityID'], path_id(target) + ':' + identifier(v['PkgName']) + ':' + identifier(v['InstalledVersion']), severity(v['Severity']), v.get('CweIDs'))
     elif tool == 'gitleaks':
         for r in records(data):
             add(r['RuleID'], path_id(r['File']) + ':' + line_id(r['StartLine']) + ':' + line_id(r['StartColumn']), Severity.HIGH)
@@ -111,6 +118,10 @@ def normalize(tool, data, asset, revision):
                         loc += ':' + identifier(instance['param'])
                     sev = {'0': Severity.INFO, '1': Severity.LOW, '2': Severity.MEDIUM, '3': Severity.HIGH}.get(str(r['riskcode']), Severity.UNKNOWN)
                     add(str(r['pluginid']), loc, sev, r.get('cweid'))
+    elif tool in ('codeql', 'checkov'):
+        from flawops.external_reports import observations
+        for rule, locator, sev, weakness in observations(tool, data):
+            add(rule, locator, sev, weakness)
     else:
         raise ValueError('Unsupported scanner')
     # Preserve highest reported severity for exact duplicates.
@@ -188,6 +199,9 @@ def gate(results, threshold=Severity.HIGH):
 
 def run_tool(tool, root, target, docker=False):
     """Only tracked lab/fixture copies, no arbitrary targets, no shell."""
+    if docker and tool in ('trivy', 'gitleaks'):
+        from flawops.docker_scans import source_scan
+        return source_scan(tool, target)
     rulefile = root / 'rules' / 'flawops-mvp.yml'
     with tempfile.TemporaryDirectory(prefix='flawops-scan-') as temp:
         output = Path(temp) / 'report.json'

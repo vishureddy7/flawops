@@ -20,3 +20,7 @@ See [lab setup](lab/README.md), [paired environments](lab_pair/README.md), [thre
 ## Boundaries
 
 Only synthetic/owned local training targets. Never expose deliberately vulnerable examples publicly. No arbitrary URLs or scanner commands. Keep `.env`, generated artifacts and private evidence out of version control. See [scope](docs/scope.md). Scanner alerts are not automatically confirmed vulnerabilities. Clean selected scans do not establish overall security. Report only observed test and benchmark results.
+
+## Local dashboard and expanded scanners
+
+Run `python -m flawops.dashboard` and open http://127.0.0.1:8200/ to view actual stored findings, CVSS assessments and scan history. See [Batch 4](docs/batch4.md) for containerized Gitleaks, Trivy, isolated ZAP passive scanning, image scanning and CodeQL/Checkov report imports. See [observed development benchmark](docs/benchmark-development-results.md) for measured fixture results and their limitations.
