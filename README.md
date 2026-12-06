@@ -28,3 +28,7 @@ Run `python -m flawops.dashboard` and open http://127.0.0.1:8200/ to view actual
 ## PostgreSQL engine and cloud security
 
 See [Batch 5](docs/batch5.md) for the non-destructive engine database migration, static Terraform assessment with Checkov, and the public-repository CodeQL workflow. No cloud deployment is required. Engine backend selection is explicit; SQLite remains available for CI and local rollback.
+
+## Hosted AI-assisted triage (optional)
+
+Batch 6 adds opt-in Groq-based advisory vulnerability analysis, structured output validation, curated code review, separate local assessment storage, a read-only dashboard view and a synthetic AI evaluation suite. No API key is required for the scanner engine or CI. See [AI setup and trust boundaries](docs/batch6.md).

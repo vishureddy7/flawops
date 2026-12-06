@@ -63,7 +63,7 @@ def render(state):
     findings = table(['Asset','Scanner','Rule','Location','Severity','Lifecycle','Reviewed CVSS','Fingerprint'], [(f['asset'],f['tool'],f['rule'],f['locator'],f['severity'],f['state'],latest.get(f['id'],{}).get('score'),f['id']) for f in state['findings']])
     runs = table(['Time (UTC)','Asset','Tool','Status','Duration (s)','Revision','Run ID'],[(r['created'],r['asset'],r['tool'],r['status'],r['duration'],r['revision'],r['id']) for r in reversed(state['runs'])])
     events = table(['Time (UTC)','Finding','From','To','Reason'],[(e['created'],e['finding_id'],e['old_state'],e['new_state'],e['reason']) for e in reversed(state['events'])])
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlawOps | Security dashboard</title><style>{CSS}</style></head><body><main><div class="eyebrow">FlawOps / Application security</div><h1>Security overview</h1><p>Local read-only dashboard · Scanner observations are not automatically confirmed vulnerabilities. <a href="/">Refresh</a></p><div class="metrics">{metrics}</div><h2>Security posture</h2><div class="cols"><div class="panel"><b>Active severity distribution</b>{bars(s['severity'],['critical','high','medium','low','info','unknown'])}</div><div class="panel"><b>Finding lifecycle</b>{bars(s['lifecycle'],['discovered','confirmed','fix_pending','verified_fixed','false_positive','risk_accepted'])}</div></div><h2>Vulnerability inventory</h2>{findings}<h2>Scan history</h2><p>Failed and imported runs do not establish clean coverage.</p>{runs}<h2>Audit history</h2>{events}<p>Use the CLI to triage or assign reviewed CVSS vectors. No mutations are exposed over HTTP.</p></main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlawOps | Security dashboard</title><style>{CSS}</style></head><body><main><div class="eyebrow">FlawOps / Application security</div><h1>Security overview</h1><p>Local read-only dashboard · Scanner observations are not automatically confirmed vulnerabilities. <a href="/">Refresh</a> · <a href="/ai">AI assessments</a></p><div class="metrics">{metrics}</div><h2>Security posture</h2><div class="cols"><div class="panel"><b>Active severity distribution</b>{bars(s['severity'],['critical','high','medium','low','info','unknown'])}</div><div class="panel"><b>Finding lifecycle</b>{bars(s['lifecycle'],['discovered','confirmed','fix_pending','verified_fixed','false_positive','risk_accepted'])}</div></div><h2>Vulnerability inventory</h2>{findings}<h2>Scan history</h2><p>Failed and imported runs do not establish clean coverage.</p>{runs}<h2>Audit history</h2>{events}<p>Use the CLI to triage or assign reviewed CVSS vectors. No mutations are exposed over HTTP.</p></main></body></html>'''
 
 
 def selected_state(path=None):
@@ -94,6 +94,16 @@ def create_app(path=None):
     def index():
         try: return HTMLResponse(render(selected_state(path)))
         except sqlite3.Error: return HTMLResponse('Finding database unavailable. Run the engine report command first.',status_code=503)
+    @app.get('/ai', response_class=HTMLResponse)
+    def ai_index():
+        from flawops.ai import read_assessments, AIError
+        try:
+            rows = read_assessments() if path is None else []
+            content = table(['Finding','Model','Verdict','Explanation','Remediation','Verification','Limitations','Created'],
+                            [(r['finding_id'],r['model'],r['verdict'],r['explanation'],r['remediation'],r['verification'],r['limitations'],r['created']) for r in rows])
+            return HTMLResponse(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>FlawOps AI assessments</title><style>{CSS}</style></head><body><main><h1>AI-assisted triage</h1><p>Advisory only. Human review required. No automatic changes to finding state or gates. <a href="/">Back to overview</a></p>{content}</main></body></html>')
+        except (AIError, sqlite3.Error, ValueError, KeyError):
+            return HTMLResponse('AI assessment database unavailable',status_code=503)
     @app.get('/api/summary')
     def stats():
         try: return summary(selected_state(path))
