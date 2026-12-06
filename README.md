@@ -1,27 +1,22 @@
-# FlawOps — Phase 1 foundation
+# FlawOps — Application Security & DevSecOps Platform
 
-Local-first application security engineering project. This starter implements a
-canonical observation model and versioned scanner-local finding fingerprint.
-It does not scan, confirm vulnerabilities, persist findings or enforce policy yet.
+Local-first security engineering project with a multi-tenant enterprise training API, threat model, paired vulnerable/patched environments, scanner orchestration and vulnerability management. Development in progress; not a production security platform.
 
-## Run
-
-Requires Python 3.12+ and a virtual environment.
+## Quick start (Python 3.12+, Docker)
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[dev]' -r lab/requirements.txt
 python -m pytest -q
-python -m flawops
+docker pull semgrep/semgrep:1.163.0
+python -m benchmark.evaluate --docker --require-perfect
+python -m flawops.engine scan --scope lab --docker --gate
+python -m flawops.engine report
 ```
 
-The demo uses synthetic metadata only. No credentials, real findings, external
-network requests or attack traffic are involved. Dependency ranges are provisional;
-lock versions on the intended development/CI runtime before reproducible builds.
+See [lab setup](lab/README.md), [paired environments](lab_pair/README.md), [threat model](docs/threat-model.md), [engine](docs/engine-mvp.md), [benchmark](benchmark/README.md) and [Batch 3](docs/batch3.md).
 
 ## Boundaries
 
-Active tests will be limited to a separate, locally isolated owned fixture app.
-The platform will not accept arbitrary URLs or execute arbitrary scanner commands.
-See [ADR 0001](docs/adr-0001.md) for identity design and [scope](docs/scope.md).
+Only synthetic/owned local training targets. Never expose deliberately vulnerable examples publicly. No arbitrary URLs or scanner commands. Keep `.env`, generated artifacts and private evidence out of version control. See [scope](docs/scope.md). Scanner alerts are not automatically confirmed vulnerabilities. Clean selected scans do not establish overall security. Report only observed test and benchmark results.

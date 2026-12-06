@@ -23,8 +23,8 @@ def change(root, edit):
 
 def test_valid_corpus():
     result = validate()
-    assert result == {'schema_version': 1, 'pairs': 6, 'fixtures': 12,
-                      'vulnerable': 6, 'patched': 6, 'status': 'validated',
+    assert result == {'schema_version': 1, 'pairs': 16, 'fixtures': 32,
+                      'vulnerable': 16, 'patched': 16, 'status': 'validated',
                       'scanner_executed': False}
 
 

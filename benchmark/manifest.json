@@ -19,7 +19,8 @@
           "sha256": "d7e93d9605e6b38b210353333c40be886ac6e746cae75c1b788ddcb65eb2dd72",
           "line": 2
         }
-      }
+      },
+      "rule_id": "flawops.sql-string-interpolation"
     },
     {
       "id": "BENCH-002",
@@ -39,7 +40,8 @@
           "sha256": "a3557f31e8e0becf20becdbd5cb8b7eb734d4ed9e012667cf9af005222b54c82",
           "line": 6
         }
-      }
+      },
+      "rule_id": "flawops.html-response-interpolation"
     },
     {
       "id": "BENCH-003",
@@ -59,7 +61,8 @@
           "sha256": "6016a5647fce223353b364d7dc4c77b195e8811175c3b9773a6bd284d1999cef",
           "line": 11
         }
-      }
+      },
+      "rule_id": "flawops.unchecked-path-read"
     },
     {
       "id": "BENCH-004",
@@ -79,7 +82,8 @@
           "sha256": "976f8fcf966213822c61f859fb868819d0f527535fb0b8a6b295e46a18c9fa14",
           "line": 5
         }
-      }
+      },
+      "rule_id": "flawops.fast-password-digest"
     },
     {
       "id": "BENCH-005",
@@ -99,7 +103,8 @@
           "sha256": "cf15d049d5bf075fff6422e80be2d72df8918a444c5cca7d40908376d79fb48e",
           "line": 5
         }
-      }
+      },
+      "rule_id": "flawops.noncrypto-reset-token"
     },
     {
       "id": "BENCH-006",
@@ -118,6 +123,217 @@
           "expected_vulnerable": false,
           "sha256": "36f90bb862c583f043a8b907b8f2ace900ceb4eadfcf63d080c4a43cbb4370f2",
           "line": 5
+        }
+      },
+      "rule_id": "flawops.insecure-cookie-flag"
+    },
+    {
+      "id": "BENCH-007",
+      "category": "Unsafe YAML deserialization",
+      "cwe": "CWE-502",
+      "assumptions": "Untrusted YAML is loaded with an explicitly unsafe loader.",
+      "rule_id": "flawops.unsafe-yaml-load",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/unsafe_yaml.py",
+          "expected_vulnerable": true,
+          "sha256": "ab4461a4363fcc5b918a9f859a02d1c5270783bd492d94a758aaef5d4be155af",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/unsafe_yaml.py",
+          "expected_vulnerable": false,
+          "sha256": "1ac62102cde402d08ae8be808d90364592f78709610598aa186a697ab61f0e91",
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "BENCH-008",
+      "category": "Unsafe pickle deserialization",
+      "cwe": "CWE-502",
+      "assumptions": "Assume input is untrusted; pickle can execute code.",
+      "rule_id": "flawops.untrusted-pickle-load",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/pickle_load.py",
+          "expected_vulnerable": true,
+          "sha256": "aa6c88a0b21d4e567bbea8b1a7bd557c83d3da2ac0f7f1142a86a1d4d3f067c1",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/pickle_load.py",
+          "expected_vulnerable": false,
+          "sha256": "06a6f6c6be2d445f039f185ad6be4f2f999c339feb406940b56fd715e4a7c00d",
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "BENCH-009",
+      "category": "Shell command injection",
+      "cwe": "CWE-78",
+      "assumptions": "Untrusted value in a shell command versus an argument vector.",
+      "rule_id": "flawops.shell-enabled-subprocess",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/shell_command.py",
+          "expected_vulnerable": true,
+          "sha256": "65e8ad3e736ac9f6df802ab3c2146638f380167b4c94ab94e496f3f0a917d924",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/shell_command.py",
+          "expected_vulnerable": false,
+          "sha256": "baa53f3322f65d280c380a213f23301b12c65f62278686f09714e47fe2210193",
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "BENCH-010",
+      "category": "TLS certificate verification disabled",
+      "cwe": "CWE-295",
+      "assumptions": "HTTPS peer verification must remain enabled.",
+      "rule_id": "flawops.tls-verification-disabled",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/tls_verify.py",
+          "expected_vulnerable": true,
+          "sha256": "e99b4371ce099ed5885595ef057777b997857d4103c8296b33be9b9a5321be3a",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/tls_verify.py",
+          "expected_vulnerable": false,
+          "sha256": "c76db09ecda6f3b1169a92ea4524ab9446f2666ac5c366350358aceeff29eb21",
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "BENCH-011",
+      "category": "JWT signature validation disabled",
+      "cwe": "CWE-347",
+      "assumptions": "JWT claims are used for authentication, so signature validation is required.",
+      "rule_id": "flawops.jwt-signature-disabled",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/jwt_verify.py",
+          "expected_vulnerable": true,
+          "sha256": "9a7d4168956b1218a4e8a5175a3ceb4b0f88bdb11324f43a77dda6289126b59a",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/jwt_verify.py",
+          "expected_vulnerable": false,
+          "sha256": "f6740d8746ff480940911358caa542854e14b4c17f7c4fc0f322cfc0b771c7b0",
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "BENCH-012",
+      "category": "Weak MD5 password hashing",
+      "cwe": "CWE-916",
+      "assumptions": "Assume the digest stores a password; use adaptive salted hashing.",
+      "rule_id": "flawops.md5-password-digest",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/md5_password.py",
+          "expected_vulnerable": true,
+          "sha256": "1a88f9e3d68cc95edf64ac46b5eb6182013fe10540c5eaa359b3682ae4c612e1",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/md5_password.py",
+          "expected_vulnerable": false,
+          "sha256": "997eed48b0d7c150e51c1497a47d76ab35d67c8ed7e0344cf25d0aca8c2b9379",
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "BENCH-013",
+      "category": "Missing HttpOnly cookie flag",
+      "cwe": "CWE-1004",
+      "assumptions": "Assume a sensitive session cookie not intended for JavaScript access.",
+      "rule_id": "flawops.cookie-httponly-disabled",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/httponly_cookie.py",
+          "expected_vulnerable": true,
+          "sha256": "3dd824b0b9fcbdc267137d38c7ec267bd2fc0ae8d6734d6f1baafcb7adff8843",
+          "line": 2
+        },
+        "patched": {
+          "path": "fixtures/patched/httponly_cookie.py",
+          "expected_vulnerable": false,
+          "sha256": "c584fe6d4937c918470b1cf37b6efb9b293ebce6398cabbba5ef131e6c9acf5b",
+          "line": 2
+        }
+      }
+    },
+    {
+      "id": "BENCH-014",
+      "category": "Active debug mode",
+      "cwe": "CWE-489",
+      "assumptions": "Assume a production-like deployment with untrusted clients.",
+      "rule_id": "flawops.fastapi-debug-enabled",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/debug_mode.py",
+          "expected_vulnerable": true,
+          "sha256": "ed9baf0a9d241bbff2fbc397f9ad4b35e6f598a5aae54a1f02e15866d5b4a6c0",
+          "line": 3
+        },
+        "patched": {
+          "path": "fixtures/patched/debug_mode.py",
+          "expected_vulnerable": false,
+          "sha256": "afa347fbd22fe56b1e538cca9fb0cd03f320c799bf779a59d5dba434511f8175",
+          "line": 3
+        }
+      }
+    },
+    {
+      "id": "BENCH-015",
+      "category": "Insecure temporary filename",
+      "cwe": "CWE-377",
+      "assumptions": "Predictable allocation gap; use an atomically created temporary file.",
+      "rule_id": "flawops.tempfile-mktemp",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/tempfile_name.py",
+          "expected_vulnerable": true,
+          "sha256": "a6eebd8da0a3cb19347cff06e77ca356b2ea332465c62af0a1976c8541ecfd10",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/tempfile_name.py",
+          "expected_vulnerable": false,
+          "sha256": "d71c4ab0f62ae08b44dba1ff89f683f996690b34457cffca2ac74d45ca7d24fd",
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "BENCH-016",
+      "category": "External XML entity resolution",
+      "cwe": "CWE-611",
+      "assumptions": "Assume untrusted XML and parser configured to resolve external entities.",
+      "rule_id": "flawops.xml-entities-enabled",
+      "variants": {
+        "vulnerable": {
+          "path": "fixtures/vulnerable/xml_entities.py",
+          "expected_vulnerable": true,
+          "sha256": "15de51af6ba189a80752c2619873466146a0d3aa3038b0f15d236d61d53baf76",
+          "line": 4
+        },
+        "patched": {
+          "path": "fixtures/patched/xml_entities.py",
+          "expected_vulnerable": false,
+          "sha256": "86ace3d789c22ef4c2ba36d25fa5e45b30ae6334c53ff4c1c93ea3ecdf873034",
+          "line": 4
         }
       }
     }

@@ -141,6 +141,7 @@ class Store:
           CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, tool TEXT, asset TEXT, revision TEXT, status TEXT, duration REAL, source TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
           CREATE TABLE IF NOT EXISTS findings(id TEXT PRIMARY KEY, asset TEXT, tool TEXT, rule TEXT, locator TEXT, severity TEXT, cwe TEXT, state TEXT);
           CREATE TABLE IF NOT EXISTS observations(run_id TEXT REFERENCES runs(id), finding_id TEXT REFERENCES findings(id), severity TEXT, PRIMARY KEY(run_id,finding_id));
+          CREATE TABLE IF NOT EXISTS cvss_assessments(id INTEGER PRIMARY KEY, finding_id TEXT REFERENCES findings(id), vector TEXT NOT NULL, score REAL NOT NULL, severity TEXT NOT NULL, reason TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
           CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, finding_id TEXT REFERENCES findings(id), old_state TEXT, new_state TEXT, reason TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
         ''')
     def close(self):
@@ -165,9 +166,19 @@ class Store:
                 raise ValueError('Invalid lifecycle transition')
             self.db.execute('UPDATE findings SET state=? WHERE id=?', (state,finding))
             self.db.execute('INSERT INTO events(finding_id,old_state,new_state,reason) VALUES(?,?,?,?)', (finding,old[0],state,reason))
+    def score(self, finding, vector, reason):
+        from flawops.cvss import base_score
+        if not reason.strip() or len(reason)>500:
+            raise ValueError('Assessment reason required (1–500 chars)')
+        assessment = base_score(vector)
+        with self.db:
+            if not self.db.execute('SELECT 1 FROM findings WHERE id=?', (finding,)).fetchone():
+                raise ValueError('Unknown finding')
+            self.db.execute('INSERT INTO cvss_assessments(finding_id,vector,score,severity,reason) VALUES(?,?,?,?,?)', (finding,assessment['vector'],assessment['score'],assessment['severity'],reason))
+        return assessment
     def report(self):
         self.db.row_factory = sqlite3.Row
-        return {name: [dict(r) for r in self.db.execute('SELECT * FROM '+name)] for name in ('runs','findings','events')}
+        return {name: [dict(r) for r in self.db.execute('SELECT * FROM '+name)] for name in ('runs','findings','events','cvss_assessments')}
 
 
 def gate(results, threshold=Severity.HIGH):
@@ -194,10 +205,10 @@ def run_tool(tool, root, target, docker=False):
                 staged_rules = Path(temp) / 'rules.yml'
                 shutil.copyfile(rulefile, staged_rules)
                 staged_rules.chmod(0o644)
-                cmd = ['docker','run','--rm','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','-v',f'{staged}:/src:ro','-v',f'{staged_rules}:/rules.yml:ro','-w','/src','semgrep/semgrep:1.163.0','semgrep','scan','--config','/rules.yml','--json','--metrics=off','--disable-version-check','--no-git-ignore','.']
+                cmd = ['docker','run','--rm','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','-v',f'{staged}:/src:ro','-v',f'{staged_rules}:/rules.yml:ro','-w','/src','semgrep/semgrep:1.163.0','semgrep','scan','--config','/rules.yml','--json','--metrics=off','--disable-version-check','--no-git-ignore','--disable-nosem','--no-rewrite-rule-ids','.']
                 cwd = root
             else:
-                cmd = ['semgrep','scan','--config',str(rulefile),'--json','--metrics=off','--disable-version-check','--no-git-ignore','.']
+                cmd = ['semgrep','scan','--config',str(rulefile),'--json','--metrics=off','--disable-version-check','--no-git-ignore','--disable-nosem','--no-rewrite-rule-ids','.']
                 cwd = target
         elif tool == 'trivy':
             cmd = ['trivy','fs','--scanners','vuln','--format','json','--exit-code','0','.']; cwd = target
@@ -248,12 +259,15 @@ def main():
     imp = subs.add_parser('import'); imp.add_argument('tool',choices=TOOLS); imp.add_argument('report',type=Path); imp.add_argument('--asset',required=True); imp.add_argument('--revision',required=True)
     subs.add_parser('report')
     triage = subs.add_parser('triage'); triage.add_argument('fingerprint'); triage.add_argument('state',choices=STATES); triage.add_argument('--reason',required=True)
+    score = subs.add_parser('score'); score.add_argument('fingerprint'); score.add_argument('--vector',required=True); score.add_argument('--reason',required=True)
     args = parser.parse_args()
     root = Path.cwd().resolve()
     store = Store(args.db)
     try:
         if args.command=='report':
             print(json.dumps(store.report(),indent=2)); return 0
+        if args.command=='score':
+            print(json.dumps(store.score(args.fingerprint,args.vector,args.reason),indent=2)); return 0
         if args.command=='triage':
             store.transition(args.fingerprint,args.state,args.reason); print('Updated'); return 0
         if args.command=='import':
@@ -278,11 +292,13 @@ def main():
                     if tool=='trivy' and args.scope=='benchmark': raise ValueError('No dependency manifest in benchmark')
                     findings=normalize(tool,run_tool(tool,root,target,args.docker),args.scope,revision)
                     status='completed'
-                except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,subprocess.SubprocessError):
+                except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,subprocess.SubprocessError) as exc:
                     findings=[]; status='failed'
+                    failure=type(exc).__name__
                 elapsed=round(time.monotonic()-start,3)
                 run=store.record(tool,args.scope,revision,status,findings,elapsed,'local scan')
                 results.append((status,findings)); summary.append({'tool':tool,'status':status,'findings':len(findings),'seconds':elapsed,'run':run})
+                if status=='failed': summary[-1]['failure_type']=failure
         passed=gate(results)
         print(json.dumps({'scope':args.scope,'revision':revision,'scans':summary,'high_severity_gate': 'pass' if passed else 'block'},indent=2))
         if any(s!='completed' for s,_ in results): return 2

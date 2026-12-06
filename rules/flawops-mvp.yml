@@ -45,3 +45,67 @@ rules:
     severity: WARNING
     metadata: {cwe: CWE-614}
     pattern: $R.set_cookie(..., secure=False, ...)
+  - id: flawops.unsafe-yaml-load
+    languages: [python]
+    message: "Untrusted YAML is loaded with an explicitly unsafe loader."
+    severity: ERROR
+    metadata: {cwe: CWE-502}
+    pattern: "yaml.unsafe_load(...)"
+  - id: flawops.untrusted-pickle-load
+    languages: [python]
+    message: "Assume input is untrusted; pickle can execute code."
+    severity: ERROR
+    metadata: {cwe: CWE-502}
+    pattern: "pickle.loads(...)"
+  - id: flawops.shell-enabled-subprocess
+    languages: [python]
+    message: "Untrusted value in a shell command versus an argument vector."
+    severity: ERROR
+    metadata: {cwe: CWE-78}
+    pattern: "subprocess.run(..., shell=True, ...)"
+  - id: flawops.tls-verification-disabled
+    languages: [python]
+    message: "HTTPS peer verification must remain enabled."
+    severity: ERROR
+    metadata: {cwe: CWE-295}
+    pattern: "requests.get(..., verify=False, ...)"
+  - id: flawops.jwt-signature-disabled
+    languages: [python]
+    message: "JWT claims are used for authentication, so signature validation is required."
+    severity: ERROR
+    metadata: {cwe: CWE-347}
+    pattern: "jwt.decode(..., options={\"verify_signature\": False}, ...)"
+  - id: flawops.md5-password-digest
+    languages: [python]
+    message: "Assume the digest stores a password; use adaptive salted hashing."
+    severity: ERROR
+    metadata: {cwe: CWE-916}
+    patterns:
+      - pattern-inside: |
+          def hash_password(...):
+            ...
+      - pattern: "hashlib.md5(...)"
+  - id: flawops.cookie-httponly-disabled
+    languages: [python]
+    message: "Assume a sensitive session cookie not intended for JavaScript access."
+    severity: WARNING
+    metadata: {cwe: CWE-1004}
+    pattern: "$R.set_cookie(..., httponly=False, ...)"
+  - id: flawops.fastapi-debug-enabled
+    languages: [python]
+    message: "Assume a production-like deployment with untrusted clients."
+    severity: WARNING
+    metadata: {cwe: CWE-489}
+    pattern: "FastAPI(..., debug=True, ...)"
+  - id: flawops.tempfile-mktemp
+    languages: [python]
+    message: "Predictable allocation gap; use an atomically created temporary file."
+    severity: WARNING
+    metadata: {cwe: CWE-377}
+    pattern: "tempfile.mktemp(...)"
+  - id: flawops.xml-entities-enabled
+    languages: [python]
+    message: "Assume untrusted XML and parser configured to resolve external entities."
+    severity: ERROR
+    metadata: {cwe: CWE-611}
+    pattern: "etree.XMLParser(..., resolve_entities=True, ...)"
