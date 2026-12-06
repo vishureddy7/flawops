@@ -182,7 +182,19 @@ def run_tool(tool, root, target, docker=False):
         output = Path(temp) / 'report.json'
         if tool == 'semgrep':
             if docker:
-                cmd = ['docker','run','--rm','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','-v',f'{target}:/src:ro','-v',f'{rulefile}:/rules.yml:ro','-w','/src','semgrep/semgrep:1.163.0','semgrep','scan','--config','/rules.yml','--json','--metrics=off','--disable-version-check','--no-git-ignore','.']
+                # The private temp parent remains 0700 on the host. The
+                # bind-mounted copies must be readable by the container's UID
+                # even with CAP_DAC_OVERRIDE dropped. Never chmod the repo.
+                import shutil
+                staged = Path(temp) / 'source'
+                shutil.copytree(target, staged, copy_function=shutil.copyfile)
+                staged.chmod(0o755)
+                for path in staged.rglob('*'):
+                    path.chmod(0o755 if path.is_dir() else 0o644)
+                staged_rules = Path(temp) / 'rules.yml'
+                shutil.copyfile(rulefile, staged_rules)
+                staged_rules.chmod(0o644)
+                cmd = ['docker','run','--rm','--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','-v',f'{staged}:/src:ro','-v',f'{staged_rules}:/rules.yml:ro','-w','/src','semgrep/semgrep:1.163.0','semgrep','scan','--config','/rules.yml','--json','--metrics=off','--disable-version-check','--no-git-ignore','.']
                 cwd = root
             else:
                 cmd = ['semgrep','scan','--config',str(rulefile),'--json','--metrics=off','--disable-version-check','--no-git-ignore','.']

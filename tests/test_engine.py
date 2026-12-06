@@ -126,3 +126,43 @@ def test_cli_import(tmp_path):
     assert result.returncode==0, result.stderr
     result=subprocess.run(cmd+['report'],env=env,capture_output=True,text=True)
     assert result.returncode==0 and len(json.loads(result.stdout)['findings'])==1
+
+
+
+def test_docker_scan_stages_readable_files_in_private_parent(tmp_path, monkeypatch):
+    import stat
+    from flawops.engine import run_tool
+    source = tmp_path / 'input'
+    source.mkdir(mode=0o700)
+    nested = source / 'nested'
+    nested.mkdir(mode=0o700)
+    sample = nested / 'sample.py'
+    sample.write_text('print(1)')
+    sample.chmod(0o600)
+    rules = tmp_path / 'rules'
+    rules.mkdir()
+    rulefile = rules / 'flawops-mvp.yml'
+    rulefile.write_text('rules: []')
+    rulefile.chmod(0o600)
+    def fake_run(cmd, **kwargs):
+        mounts = [cmd[i+1] for i, arg in enumerate(cmd) if arg == '-v']
+        staged = Path(mounts[0].removesuffix(':/src:ro'))
+        staged_rules = Path(mounts[1].removesuffix(':/rules.yml:ro'))
+        assert staged != source
+        assert stat.S_IMODE(staged.parent.stat().st_mode) == 0o700
+        assert stat.S_IMODE(staged.stat().st_mode) == 0o755
+        assert stat.S_IMODE((staged / 'nested').stat().st_mode) == 0o755
+        assert stat.S_IMODE((staged / 'nested/sample.py').stat().st_mode) == 0o644
+        assert stat.S_IMODE(staged_rules.stat().st_mode) == 0o644
+        assert staged_rules.read_text() == rulefile.read_text()
+        assert (staged / 'nested/sample.py').read_text() == sample.read_text()
+        assert cmd[cmd.index('--cap-drop')+1] == 'ALL'
+        assert cmd[cmd.index('--network')+1] == 'none'
+        assert 'no-new-privileges' in cmd
+        kwargs['stdout'].write(b'{"errors": [], "results": []}')
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    assert run_tool('semgrep', tmp_path, source, True) == {'errors': [], 'results': []}
+    assert stat.S_IMODE(source.stat().st_mode) == 0o700
+    assert stat.S_IMODE(sample.stat().st_mode) == 0o600
+    assert stat.S_IMODE(rulefile.stat().st_mode) == 0o600
