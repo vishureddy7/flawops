@@ -1,6 +1,8 @@
 """Non-mutating pre-publication checks; run only on your owned repository."""
 from pathlib import Path, PurePosixPath
+import os
 import subprocess
+import tempfile
 import sys
 
 IMAGE = 'ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f'
@@ -29,13 +31,41 @@ def main() -> int:
     if blocked:
         print(f'Publication blocked: {len(blocked)} potentially private tracked/historical paths. Review git history privately.'); return 2
     print('Tracked and historical path checks passed. Running redacted Git history scan.', flush=True)
-    code = subprocess.run(['docker','run','--rm','--pull','never','--network','none',
-        '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256',
-        '--memory','1g','--cpus','2','-e','GIT_CONFIG_COUNT=1','-e','GIT_CONFIG_KEY_0=safe.directory',
-        '-e','GIT_CONFIG_VALUE_0=/repo','-v',f'{root}:/repo:ro', '-w','/repo',IMAGE,
-        'git','/repo','--log-opts=--all --full-history','--redact=100','--exit-code','23','--no-banner'], timeout=300).returncode
-    if code != 0:
-        print(f'Publication blocked: history scan returned {code}. Review locally; do not push.'); return 2
+    # Scan a bare mirror rather than the working tree. Untracked secrets and
+    # private local artifacts are never mounted into the scanner.
+    if git('rev-parse', '--is-shallow-repository').strip() != b'false':
+        print('Publication blocked: shallow history.'); return 2
+    with tempfile.TemporaryDirectory(prefix='flawops-history-') as temp:
+        mirror = Path(temp) / 'repo.git'
+        subprocess.run(['git', 'clone', '--quiet', '--mirror', '--no-local',
+                        str(root), str(mirror)], check=True, timeout=120)
+        ref_args = ['for-each-ref', '--format=%(refname) %(objectname)']
+        if git(*ref_args) != git('-C', str(mirror), *ref_args):
+            print('Publication blocked: mirror refs differ from source.'); return 2
+        if git('rev-parse', 'HEAD') != git('-C', str(mirror), 'rev-parse', 'HEAD'):
+            print('Publication blocked: mirror HEAD differs from source.'); return 2
+        # Remove the local source path from scanner remote metadata without
+        # touching any refs or configuring a real network destination.
+        git('-C', str(mirror), 'config', 'remote.origin.url',
+            'https://example.invalid/flawops.git')
+        result = subprocess.run(['docker','run','--rm','--pull','never','--network','none',
+            '--user', f'{os.getuid()}:{os.getgid()}',
+            '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','256',
+            '--memory','1g','--cpus','2','-e','HOME=/tmp',
+            '-e','GIT_CONFIG_NOSYSTEM=1','-e','GIT_CONFIG_GLOBAL=/dev/null',
+            '-e','GIT_CONFIG_COUNT=1','-e','GIT_CONFIG_KEY_0=safe.directory',
+            '-e','GIT_CONFIG_VALUE_0=/repo','-v',f'{mirror}:/repo:ro', '-w','/repo',IMAGE,
+            'git','/repo','--log-opts=--all --full-history --no-ext-diff --no-textconv -m',
+            '--redact=100','--exit-code','23','--no-banner','--log-level','warn'],
+            timeout=300, capture_output=True)
+        # Some Gitleaks Git failures are logged but return exit status zero.
+        # At warn level even a warning blocks publication. Never echo raw logs.
+        if result.returncode or result.stderr.strip() or result.stdout.strip():
+            print(f'Publication blocked: scanner exit={result.returncode}, '
+                  f'diagnostics={bool(result.stderr.strip() or result.stdout.strip())}. '
+                  'Review locally; do not push.'); return 2
+        if git('status', '--porcelain') or git(*ref_args) != git('-C', str(mirror), *ref_args):
+            print('Publication blocked: repository changed during scan.'); return 2
     print('Pre-publication checks passed. Manual evidence and credential review still required.'); return 0
 
 
