@@ -48,10 +48,10 @@ def source_scan(tool, target):
         common=['docker','run','--rm','--pull','never','--network','none',*LIMITS,'-v',f'{staged}:/src:ro','-w','/src']
         with (base/'report.json').open('wb') as out:
             if tool=='trivy':
-                call(common+['-v',CACHE+':/cache',TRIVY,'fs','--cache-dir','/cache','--skip-db-update','--offline-scan','--scanners','vuln','--format','json','--exit-code','0','.'],stdout=out)
+                call(common+['-v',CACHE+':/cache',TRIVY,'fs','--cache-dir','/cache','--skip-db-update','--offline-scan','--scanners','vuln','--list-all-pkgs','--format','json','--exit-code','0','.'],stdout=out)
                 code=0
             elif tool=='gitleaks':
-                code=call(common+[GITLEAKS,'dir','.','--redact=100','--report-format','json','--report-path','/dev/stdout','--exit-code','23','--no-banner'],allowed=(0,23),stdout=out)
+                code=call(common+[GITLEAKS,'dir','.','--redact=100','--report-format','json','--report-path','-','--exit-code','23','--no-banner'],allowed=(0,23),stdout=out)
             else: raise ValueError('Unsupported Docker source scanner')
         data=read_report(base/'report.json')
         if tool=='gitleaks':

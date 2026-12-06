@@ -26,10 +26,10 @@ I wanted to understand the entire application security process, from finding a v
 | --- | --- | --- |
 | Semgrep | Static source code analysis with 16 custom rules | Executed locally |
 | OWASP ZAP | Passive web security testing | Executed locally |
-| Trivy | Dependency and container security | Container scan verified; source scan results pending |
-| Gitleaks | Secret detection | Runner implemented; clean history scan needs review |
-| Checkov | Terraform and cloud configuration security | Runner implemented; live results pending |
-| CodeQL | Static analysis and SARIF import | GitHub Actions workflow added; hosted run pending |
+| Trivy | Dependency and container security | Container scan verified; dependency runner fix pending live retest |
+| Gitleaks | Secret detection | Git history scan passed; source runner fix pending live retest |
+| Checkov | Terraform and cloud configuration security | Executed locally on both Terraform variants |
+| CodeQL | Static analysis and SARIF import | Hosted workflow and SARIF import verified |
 
 Burp Suite and Swagger UI can also be used for manual API testing against the local lab.
 
@@ -73,12 +73,16 @@ The challenge results show that some rules miss alternative implementations of S
 
 Other results recorded during development:
 
-- 265 automated tests passed in the cumulative development test suite, with one live PostgreSQL test skipped.
+- 265 automated tests passed on Kali, with one opt-in PostgreSQL test skipped. The separate live engine PostgreSQL suite passed all 11 tests. The latest scanner-fix suite passed 277 tests locally, pending Kali and CI verification.
 - 18 threat scenarios documented using STRIDE.
 - Three deliberately introduced authorization weaknesses reproduced through HTTP status comparisons and retested against the patched lab.
 - OWASP ZAP reported six alert categories before response header hardening and four afterward.
 - The local security gate blocked the vulnerable benchmark and passed the patched lab scan.
-- Three live AI assessments returned structured recommendations, averaging about 1.26 seconds per request. Model accuracy evaluation is still pending.
+- Three live AI assessments returned structured recommendations, averaging about 1.26 seconds per request. The AI classified all 12 synthetic evaluation cases correctly, including two adversarial cases. This does not measure the accuracy of all remediation advice or establish general prompt-injection resistance.
+
+- Checkov reported 13 findings on vulnerable Terraform fixtures and 5 on patched fixtures. No cloud infrastructure was deployed.
+- Both GitHub Actions workflows passed, and a CodeQL SARIF report was successfully imported with zero reported findings.
+- All 14 automated authorization comparison checks passed, including legitimate-access controls.
 
 See the [release evidence](docs/release-evidence.md) and [manual assessment](docs/assessments/phase3-results.md) for details and limitations.
 
@@ -141,7 +145,7 @@ Open http://127.0.0.1:8200/ in your browser. SQLite is the default for a quick s
 
 ## Current limitations
 
-FlawOps is a portfolio and research project, not a production security product. The dashboard is currently read-only and intended for local use. ZAP scanning is unauthenticated and passive. Advanced cross-scanner correlation, independent benchmark testing, hosted CI verification and deployment enforcement remain future work.
+FlawOps is a portfolio and research project, not a production security product. The dashboard is currently read-only and intended for local use. ZAP scanning is unauthenticated and passive. Advanced cross-scanner correlation, independent blind benchmark testing and production deployment enforcement remain future work. Branch protection has been created; enforcement still needs verification. The patched lab retains ZAP and Checkov findings, and the Gitleaks and Trivy source runners require a live retest.
 
 Only test applications and infrastructure that you own or are authorized to assess. The vulnerable lab and Terraform fixtures are for training and must not be deployed to real infrastructure. Keep API keys, credentials and private scan reports out of Git. See [SECURITY.md](SECURITY.md) for the security policy.
 
