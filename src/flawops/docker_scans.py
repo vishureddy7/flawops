@@ -2,6 +2,9 @@
 import argparse
 from hashlib import sha256
 import json
+import os
+import stat
+import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,8 +19,8 @@ CACHE = 'flawops-trivy-cache-v076'
 LIMITS = ['--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','512']
 
 
-def call(cmd, *, allowed=(0,), timeout=600, stdout=subprocess.DEVNULL):
-    p = subprocess.run(cmd, stdout=stdout, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+def call(cmd, *, allowed=(0,), timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL):
+    p = subprocess.run(cmd, stdout=stdout, stderr=stderr, timeout=timeout, check=False)
     if p.returncode not in allowed:
         raise RuntimeError(f'Docker operation exited {p.returncode}')
     return p.returncode
@@ -75,7 +78,7 @@ def cleanup(*cmd):
     except (OSError,RuntimeError,subprocess.SubprocessError): pass
 
 
-def zap_scan(root,variant,store):
+def zap_scan(root,variant,store, *, debug=False):
     """Unauthenticated passive baseline in a shared, network-none namespace."""
     from flawops.engine import normalize, read_report
     if variant not in ('vulnerable','patched'): raise ValueError('Invalid variant')
@@ -83,35 +86,52 @@ def zap_scan(root,variant,store):
     lab='flawops-lab-'+uuid4().hex; scanner='flawops-zap-'+uuid4().hex; image=None
     port=8101 if variant=='vulnerable' else 8102
     url=f'http://127.0.0.1:{port}'
+    stage_name='build'; failure_stage=None
     try:
         with tempfile.TemporaryDirectory(prefix='flawops-zap-') as temp:
             base=Path(temp); image,revision=make_lab_image(root,variant,base)
+            stage_name='lab-start'
             call(['docker','run','-d','--name',lab,'--network','none',*LIMITS,image])
+            stage_name='lab-health'
             probe=['docker','exec',lab,'python','-c',f'import urllib.request; assert urllib.request.urlopen("{url}/health",timeout=2).status==200']
             for attempt in range(30):
                 try: call(probe,timeout=10); break
                 except RuntimeError: time.sleep(1)
             else: raise RuntimeError('Synthetic lab did not start')
-            # No host networking, ports, host mounts or Docker socket. ZAP shares only the lab's loopback.
-            call(['docker','create','--name',scanner,'--pull','never','--network','container:'+lab,*LIMITS,ZAP,'zap-baseline.py','-t',url+'/docs','-J','flawops.json','-m','1','-T','5','-I'])
-            call(['docker','start','-a',scanner],allowed=(0,1,2),timeout=600)
+            # Only a disposable output directory is writable; no repository, ports or Docker socket.
+            work=base/'zap-output'; work.mkdir(); work.chmod(0o777)
+            stage_name='scanner-create'
+            call(['docker','create','--name',scanner,'--pull','never','--network','container:'+lab,*LIMITS,'-v',f'{work}:/zap/wrk:rw',ZAP,'zap-baseline.py','-t',url+'/docs','-J','flawops.json','-m','1','-T','5','-I','-z','-silent'])
+            stage_name='scanner-run'
+            call(['docker','start','-a',scanner],allowed=(0,1,2),timeout=600,stdout=sys.stderr if debug else subprocess.DEVNULL,stderr=sys.stderr if debug else subprocess.DEVNULL)
             # Inspect actual exit code; start -a behavior differs across Docker versions.
+            stage_name='scanner-exit'
             with (base/'exit').open('wb') as out: call(['docker','inspect','-f','{{.State.ExitCode}}',scanner],stdout=out)
             if int((base/'exit').read_text()) not in (0,1,2): raise RuntimeError('ZAP scan failed')
-            call(['docker','cp',scanner+':/zap/wrk/flawops.json',str(base/'report.json')])
-            data=read_report(base/'report.json')
+            stage_name='report-read'
+            # Refuse symlinks and nonregular files in scanner-controlled output.
+            from flawops.engine import MAX_REPORT
+            fd=os.open(work/'flawops.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+            with os.fdopen(fd,'rb') as report:
+                if not stat.S_ISREG(os.fstat(report.fileno()).st_mode):
+                    raise ValueError('Expected regular ZAP report')
+                raw=report.read(MAX_REPORT+1)
+            if len(raw)>MAX_REPORT: raise ValueError('Report exceeds size limit')
+            data=json.loads(raw)
+            stage_name='report-validate'
             sites=data.get('site') if isinstance(data,dict) else None
             if not isinstance(sites,list) or not sites or any(s.get('@name','').rstrip('/')!=url for s in sites):
                 raise ValueError('ZAP report scope or coverage invalid')
             findings=normalize('zap',data,asset,revision); status='completed'
     except (OSError,RuntimeError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError) as exc:
-        failure=type(exc).__name__
+        failure=type(exc).__name__; failure_stage=stage_name
+        if debug: print(f'ZAP failure at {stage_name}: {failure}',file=sys.stderr)
     finally:
         cleanup('docker','rm','-f',scanner); cleanup('docker','rm','-f',lab)
         if image: cleanup('docker','image','rm',image)
     elapsed=round(time.monotonic()-start,3)
     run=store.record('zap',asset,revision,status,findings,elapsed,'isolated unauthenticated passive baseline')
-    return {'tool':'zap','variant':variant,'status':status,'findings':len(findings),'seconds':elapsed,'run':run,'failure_type':failure}
+    return {'tool':'zap','variant':variant,'status':status,'findings':len(findings),'seconds':elapsed,'run':run,'failure_type':failure,'failure_stage':failure_stage}
 
 
 
@@ -148,7 +168,7 @@ def main():
     sub=parser.add_subparsers(dest='command',required=True)
     sub.add_parser('prepare')
     sub.add_parser('image')
-    zap=sub.add_parser('zap'); zap.add_argument('--variant',choices=['vulnerable','patched'],default='patched')
+    zap=sub.add_parser('zap'); zap.add_argument('--variant',choices=['vulnerable','patched'],default='patched'); zap.add_argument('--debug',action='store_true')
     args=parser.parse_args()
     if args.command=='prepare':
         try: prepare()
@@ -157,7 +177,7 @@ def main():
         return 0
     store=Store(args.db)
     try:
-        result=image_scan(Path.cwd(),store) if args.command=='image' else zap_scan(Path.cwd(),args.variant,store)
+        result=image_scan(Path.cwd(),store) if args.command=='image' else zap_scan(Path.cwd(),args.variant,store,debug=args.debug)
         print(json.dumps(result,indent=2))
         return 0 if result['status']=='completed' else 2
     finally: store.close()

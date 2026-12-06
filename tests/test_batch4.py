@@ -99,8 +99,10 @@ def test_zap_isolated_and_cleaned(tmp_path,monkeypatch):
     def fake_call(cmd,**kw):
         calls.append(cmd)
         if cmd[:2]==['docker','inspect']: kw['stdout'].write(b'2')
-        if cmd[:2]==['docker','cp']:
-            Path(cmd[-1]).write_text(json.dumps({'site':[{'@name':'http://127.0.0.1:8102','alerts':[]}]}))
+        if cmd[:2]==['docker','create']:
+            work=Path(cmd[cmd.index('-v')+1].removesuffix(':/zap/wrk:rw'))
+            assert work.stat().st_mode & 0o777 == 0o777
+            (work/'flawops.json').write_text(json.dumps({'site':[{'@name':'http://127.0.0.1:8102','alerts':[]}]}))
         return 0
     monkeypatch.setattr(ds,'call',fake_call)
     store=Store(tmp_path/'db')
@@ -113,7 +115,9 @@ def test_zap_isolated_and_cleaned(tmp_path,monkeypatch):
     zap=next(c for c in calls if c[:2]==['docker','create'])
     assert lab[lab.index('--network')+1]=='none'
     assert zap[zap.index('--network')+1]=='container:'+lab[lab.index('--name')+1]
-    assert '-p' not in lab and '-v' not in lab and '-v' not in zap
+    assert '-p' not in lab and '-v' not in lab and '-p' not in zap
+    assert zap.count('-v')==1 and zap[zap.index('-v')+1].endswith(':/zap/wrk:rw')
+    assert '-silent' in zap and '/var/run/docker.sock' not in ' '.join(zap)
     assert len([c for c in calls if c[:3]==['docker','rm','-f']])==2
 
 
@@ -123,7 +127,8 @@ def test_zap_failed_scan_record(tmp_path,monkeypatch):
     monkeypatch.setattr(ds,'cleanup',lambda *a:None)
     store=Store(tmp_path/'db')
     try:
-        assert ds.zap_scan(tmp_path,'vulnerable',store)['status']=='failed'
+        result=ds.zap_scan(tmp_path,'vulnerable',store)
+        assert result['status']=='failed' and result['failure_stage']=='build'
         assert store.report()['runs'][0]['status']=='failed'
     finally: store.close()
 
@@ -163,4 +168,23 @@ def test_image_scan_without_socket(tmp_path,monkeypatch):
         result=ds.image_scan(tmp_path,store)
         assert result['status']=='completed' and result['findings']==1
         assert store.report()['findings'][0]['locator']=='os/debian:test:1.2~deb12'
+    finally: store.close()
+
+@pytest.mark.parametrize('kind', ['missing', 'symlink'])
+def test_zap_untrusted_report_rejected(tmp_path,monkeypatch,kind):
+    monkeypatch.setattr(ds,'make_lab_image',lambda *a: ('flawops-local-lab:test','rev'))
+    external=tmp_path/'external.json'
+    external.write_text(json.dumps({'site':[{'@name':'http://127.0.0.1:8102','alerts':[]}]}))
+    def fake_call(cmd,**kw):
+        if cmd[:2]==['docker','inspect']: kw['stdout'].write(b'0')
+        if cmd[:2]==['docker','create'] and kind=='symlink':
+            work=Path(cmd[cmd.index('-v')+1].removesuffix(':/zap/wrk:rw'))
+            (work/'flawops.json').symlink_to(external)
+        return 0
+    monkeypatch.setattr(ds,'call',fake_call)
+    store=Store(tmp_path/'db')
+    try:
+        result=ds.zap_scan(tmp_path,'patched',store)
+        assert result['status']=='failed' and result['failure_stage']=='report-read'
+        assert store.report()['runs'][0]['status']=='failed'
     finally: store.close()
